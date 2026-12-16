@@ -16,6 +16,7 @@
   --tab: #F6C7D8;
   --tab-hover: #F2B3CB;
   --danger: #A3274F;
+  --on-danger: #FFFFFF;
   --focus: #2F5DA8;
 
   --sans: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -43,6 +44,7 @@
   --tab: #55304A;
   --tab-hover: #6A3C5C;
   --danger: #F5A3BC;
+  --on-danger: #0E1424;
   --focus: #8DB3EE;
   color-scheme: dark;
 }
@@ -126,6 +128,7 @@ header.site { background: var(--rose-soft); border-bottom: 2px solid var(--ink);
 .btn.danger { color: var(--danger); }
 
 input[type="text"], input[type="number"], input[type="date"], input[type="time"],
+input[type="email"], input[type="password"],
 select, textarea {
   font: inherit; color: var(--ink); background: var(--surface);
   width: 100%; min-height: 44px; padding: .625rem .75rem;
@@ -202,7 +205,8 @@ details.done-group .tasks { margin-top: .5rem; }
 .set-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: .75rem 1rem; min-height: 56px; }
 .set-row + .set-row { border-top: 1px solid var(--line); }
 .set-text { flex: 1 1 9rem; min-width: 0; }
-.set-title { display: block; margin: 0; font-weight: 800; }
+.set-title { display: block; margin: 0; font-weight: 800; overflow-wrap: anywhere; }
+.set-desc { overflow-wrap: anywhere; }
 .set-desc { margin-top: .125rem; font-size: .9375rem; color: var(--muted); }
 .week-nav .btn { padding-inline: .5rem; white-space: nowrap; }
 .set-foot { margin-top: .5rem; padding-inline: .25rem; font-size: .875rem; color: var(--muted); }
@@ -311,13 +315,83 @@ dialog h2 { font-size: 1.75rem; margin-bottom: 1.25rem; }
 .toast :focus-visible { outline-color: var(--bg); }
 :root[data-theme="dark"] .toast :focus-visible { outline-color: var(--focus); }
 
-/* Tablet: nav moves to the top, task actions and the focus timer sit beside their content */
+.btn.danger-solid { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
+.btn.danger-solid:hover:not(:disabled) { background: var(--danger); filter: brightness(1.1); }
+.confirm-text { margin-bottom: 1rem; }
+.set-actions { justify-content: flex-start; padding-top: 0; }
+.set-row + .set-row.set-actions { border-top: 0; }
+
+/* Sign-in screen: the pink half is the diary cover, the needle turns to the tab you pick */
+body.is-auth { padding-bottom: 0; }
+.auth { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); }
+.auth-cover {
+  background: var(--rose-soft); border-bottom: 2px solid var(--ink);
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: 1.25rem var(--gutter);
+}
+.auth-cover > div { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.auth-brand { font-size: min(clamp(1.75rem, 1.2rem + 3vw, 3.25rem), 13vw); letter-spacing: -0.02em; line-height: 1.05; }
+.auth-lead { margin-top: .5rem; color: var(--muted); font-weight: 600; max-width: 26rem; }
+.auth-compass { width: min(5.5rem, 22vw); height: auto; aspect-ratio: 1; flex: none; }
+.auth-compass .ring { fill: var(--surface); stroke: var(--ink); stroke-width: 6; }
+.auth-compass .ticks line { stroke: var(--ink); stroke-width: 5; }
+.auth-compass .needle-up { fill: var(--rose); stroke: var(--ink); stroke-width: 2; }
+.auth-compass .needle-down { fill: var(--blue); stroke: var(--ink); stroke-width: 2; }
+.auth-compass .hub { fill: var(--ink); }
+.auth-needle { transform-origin: 100px 100px; transition: transform .7s cubic-bezier(.3, 1.5, .5, 1); }
+
+.auth-panel { width: 100%; max-width: 28rem; margin: 0 auto; padding: 1.5rem var(--gutter) 2.5rem; }
+.auth-tabs { display: flex; gap: .375rem; border-bottom: 2px solid var(--ink); margin-bottom: 1.5rem; }
+.auth-tabs button {
+  flex: 0 1 auto; min-width: 0;
+  font: 700 1rem var(--sans); color: var(--ink); min-height: 44px; padding: .5rem 1.125rem;
+  background: var(--tab); border: 2px solid var(--ink); border-bottom: 0;
+  border-radius: var(--r-card) var(--r-card) 0 0; position: relative; top: 2px;
+}
+.auth-tabs button:hover { background: var(--tab-hover); }
+.auth-tabs button[aria-pressed="true"] { background: var(--bg); border-bottom: 2px solid var(--bg); font-weight: 800; }
+.auth-panel form h2 { font-size: 1.5rem; margin-bottom: .5rem; }
+.auth-sub { color: var(--muted); margin-bottom: 1rem; }
+.auth-panel .btn.primary { width: 100%; min-height: 52px; margin-top: .25rem; }
+.auth-msg { padding: .75rem 1rem; border-radius: var(--r-card); margin-bottom: 1rem; font-weight: 600; }
+.auth-msg.error { background: var(--rose-soft); border: 2px solid var(--danger); }
+.auth-msg.info { background: var(--blue-soft); border: 2px solid var(--blue); }
+.auth-guest { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); }
+.auth-guest span { display: block; font-size: .9375rem; }
+
+.linkish {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0; margin-top: .5rem;
+  background: none; border: 0; font: 700 1rem var(--sans); color: var(--blue);
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.linkish:hover { text-decoration-thickness: 2px; }
+
+.pw { position: relative; }
+.pw input { padding-right: 5rem; min-height: 48px; }
+.pw-toggle {
+  position: absolute; right: 2px; top: 2px; bottom: 2px; min-width: 44px; padding: 0 .875rem;
+  background: transparent; border: 0; border-radius: 6px; font: 700 .9375rem var(--sans); color: var(--blue);
+}
+.pw-toggle:hover { background: var(--surface-2); }
+
+@media (min-width: 900px) {
+  .auth { grid-template-rows: none; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+  .auth-cover {
+    border-bottom: 0; border-right: 2px solid var(--ink);
+    flex-direction: column; justify-content: center; align-items: flex-start; padding: 3rem clamp(2rem, 5vw, 5rem);
+  }
+  .auth-cover > div { flex: none; }
+  .auth-compass { width: min(20rem, 70%); height: auto; aspect-ratio: 1; align-self: center; margin-top: 2.5rem; }
+  .auth-panel { align-self: center; padding: 3rem 2rem; }
+}
+
+/* Tablet and up: the nav becomes diary tabs under the header, the timer sits beside today's log */
 @media (min-width: 720px) {
   :root { --gutter: 1.5rem; }
   body { padding-bottom: 0; }
   .nav { position: static; border: 0; padding: 0; background: transparent; }
-  .tabs { gap: .375rem; max-width: 68rem; margin: 0 auto; padding-inline: var(--gutter); flex-wrap: nowrap; }
-  .tabs a { flex: 0 0 auto; }
+  .tabs { gap: .375rem; max-width: 68rem; margin: 0 auto; padding-inline: var(--gutter); }
+  .tabs a { flex: 0 1 auto; }
   .nav a {
     min-height: 44px; padding-inline: 1.5rem; position: relative; top: 2px;
     background: var(--tab); border: 2px solid var(--ink); border-radius: var(--r-card) var(--r-card) 0 0;
@@ -332,10 +406,6 @@ dialog h2 { font-size: 1.75rem; margin-bottom: 1.25rem; }
   .day-row { grid-template-columns: 8rem minmax(0, 1fr) auto; padding: .625rem 1rem .625rem 1.125rem; }
   .day-item { grid-template-columns: 4rem minmax(0, 1fr) auto; grid-template-areas: "t n c"; align-items: baseline; }
   .focus-layout { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
-}
-
-/* Desktop: the list gets a side column */
-@media (min-width: 1024px) {
 }
 
 /* Phones: Add task floats where the thumb is, dialog becomes a bottom sheet, the timer fits above the nav */

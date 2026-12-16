@@ -9,20 +9,125 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#FBDDE8">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
   <script>
     (function () {
       var t = null;
-      try { t = JSON.parse(localStorage.getItem('oqushy.v1') || '{}').theme || null; } catch (e) {}
+      try { t = localStorage.getItem('oqushy.theme'); } catch (e) {}
       if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', t);
     })();
   </script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous" defer></script>
+  <script src="config.js?v=4" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
 
-  <header class="site">
+  <section id="authScreen" class="auth" aria-labelledby="authTitle" hidden>
+    <div class="auth-cover">
+      <div>
+        <h1 class="auth-brand" id="authTitle">Oqushy Compass</h1>
+        <p class="auth-lead">Your tasks, your week and a focus timer, on every device where you log in.</p>
+      </div>
+      <svg class="auth-compass" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+        <circle class="ring" cx="100" cy="100" r="88"></circle>
+        <g class="ticks">
+          <line x1="100" y1="4" x2="100" y2="16"></line>
+          <line x1="196" y1="100" x2="184" y2="100"></line>
+          <line x1="100" y1="196" x2="100" y2="184"></line>
+          <line x1="4" y1="100" x2="16" y2="100"></line>
+        </g>
+        <g id="authNeedle" class="auth-needle">
+          <polygon class="needle-up" points="100,30 109,100 91,100"></polygon>
+          <polygon class="needle-down" points="100,170 109,100 91,100"></polygon>
+        </g>
+        <circle class="hub" cx="100" cy="100" r="6"></circle>
+      </svg>
+    </div>
+
+    <div class="auth-panel">
+      <div class="auth-tabs" id="authTabs" role="group" aria-label="Account">
+        <button type="button" id="tabLogin" aria-pressed="true" aria-controls="form-login">Log in</button>
+        <button type="button" id="tabSignup" aria-pressed="false" aria-controls="form-signup">Create account</button>
+      </div>
+
+      <p id="authSetup" class="auth-msg info" hidden></p>
+      <p id="authMsg" class="auth-msg" role="alert" hidden></p>
+
+      <form id="form-login" novalidate>
+        <h2 class="sr-only">Log in</h2>
+        <div class="field">
+          <label for="loginEmail">Email</label>
+          <input id="loginEmail" type="email" autocomplete="email" inputmode="email" required>
+        </div>
+        <div class="field">
+          <label for="loginPassword">Password</label>
+          <div class="pw">
+            <input id="loginPassword" type="password" autocomplete="current-password" required>
+            <button type="button" class="pw-toggle" aria-controls="loginPassword" aria-label="Show password">Show</button>
+          </div>
+        </div>
+        <button type="submit" class="btn primary" id="loginBtn">Log in</button>
+        <button type="button" class="linkish" id="forgotLink">Forgot your password?</button>
+      </form>
+
+      <form id="form-signup" novalidate hidden>
+        <h2 class="sr-only">Create account</h2>
+        <div class="field">
+          <label for="signupName">Your name</label>
+          <input id="signupName" type="text" autocomplete="given-name" maxlength="40" required>
+        </div>
+        <div class="field">
+          <label for="signupEmail">Email</label>
+          <input id="signupEmail" type="email" autocomplete="email" inputmode="email" required>
+        </div>
+        <div class="field">
+          <label for="signupPassword">Password</label>
+          <div class="pw">
+            <input id="signupPassword" type="password" autocomplete="new-password" minlength="8" required aria-describedby="signupPwHint">
+            <button type="button" class="pw-toggle" aria-controls="signupPassword" aria-label="Show password">Show</button>
+          </div>
+          <p class="hint" id="signupPwHint">At least 8 characters.</p>
+        </div>
+        <button type="submit" class="btn primary" id="signupBtn">Create account</button>
+      </form>
+
+      <form id="form-forgot" novalidate hidden>
+        <h2>Reset your password</h2>
+        <p class="auth-sub">We’ll email you a link to set a new one.</p>
+        <div class="field">
+          <label for="forgotEmail">Email</label>
+          <input id="forgotEmail" type="email" autocomplete="email" inputmode="email" required>
+        </div>
+        <button type="submit" class="btn primary" id="forgotBtn">Send reset link</button>
+        <button type="button" class="linkish" id="backToLogin">Back to log in</button>
+      </form>
+
+      <form id="form-reset" novalidate hidden>
+        <h2>Set a new password</h2>
+        <div class="field">
+          <label for="resetPassword">New password</label>
+          <div class="pw">
+            <input id="resetPassword" type="password" autocomplete="new-password" minlength="8" required aria-describedby="resetPwHint">
+            <button type="button" class="pw-toggle" aria-controls="resetPassword" aria-label="Show password">Show</button>
+          </div>
+          <p class="hint" id="resetPwHint">At least 8 characters.</p>
+        </div>
+        <button type="submit" class="btn primary" id="resetBtn">Save new password</button>
+      </form>
+
+      <p class="auth-guest">
+        <button type="button" class="linkish" id="guestBtn">Use without an account</button>
+        <span>Your tasks stay on this device only.</span>
+      </p>
+    </div>
+  </section>
+
+  <header class="site" hidden>
     <div class="wrap masthead">
       <h1 class="brand"><a href="#/tasks">Oqushy Compass</a></h1>
       <p class="today" id="todayLine"></p>
@@ -147,6 +252,44 @@
       </div>
 
       <div class="settings">
+        <section class="set-group" aria-labelledby="g-account">
+          <h3 id="g-account">Account</h3>
+          <div class="set-card" id="acctSignedIn" hidden>
+            <div class="set-row">
+              <div class="set-text">
+                <p class="set-title" id="acctName"></p>
+                <p class="set-desc" id="acctEmail"></p>
+              </div>
+              <button type="button" class="btn" id="logoutBtn">Log out</button>
+            </div>
+            <div class="set-row">
+              <div class="set-text">
+                <p class="set-title">Sync</p>
+                <p class="set-desc" id="syncState" aria-live="polite"></p>
+              </div>
+            </div>
+            <div class="set-row">
+              <div class="set-text">
+                <p class="set-title">Delete account</p>
+                <p class="set-desc">Removes your account and all its tasks for good.</p>
+              </div>
+              <button type="button" class="btn quiet danger" id="deleteAcctBtn">Delete</button>
+            </div>
+          </div>
+          <div class="set-card" id="acctGuest" hidden>
+            <div class="set-row">
+              <div class="set-text">
+                <p class="set-title">No account</p>
+                <p class="set-desc">Your tasks are saved on this device only. With an account you get them on every device where you log in.</p>
+              </div>
+            </div>
+            <div class="set-row set-actions">
+              <button type="button" class="btn primary" id="toSignupBtn">Create account</button>
+              <button type="button" class="btn" id="toLoginBtn">Log in</button>
+            </div>
+          </div>
+        </section>
+
         <section class="set-group" aria-labelledby="g-notif">
           <h3 id="g-notif">Notifications</h3>
           <div class="set-card">
@@ -210,17 +353,6 @@
           </form>
         </section>
 
-        <section class="set-group" aria-labelledby="g-data">
-          <h3 id="g-data">Your data</h3>
-          <div class="set-card">
-            <div class="set-row">
-              <div class="set-text">
-                <p class="set-title">Saved in this browser</p>
-                <p class="set-desc">Tasks and focus sessions stay on this device. If you clear this site’s data in your browser, they’re gone.</p>
-              </div>
-            </div>
-          </div>
-        </section>
       </div>
     </section>
   </main>
@@ -282,8 +414,20 @@
     </form>
   </dialog>
 
+  <dialog id="confirmDialog" aria-labelledby="confirmTitle">
+    <form method="dialog">
+      <h2 id="confirmTitle">Delete your account?</h2>
+      <p class="confirm-text">Your account, tasks and focus sessions are deleted for good. This can’t be undone.</p>
+      <div class="dlg-actions confirm-actions">
+        <button type="submit" value="cancel" class="btn">Keep my account</button>
+        <button type="submit" value="delete" class="btn danger-solid">Delete account</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 
-  <script src="app.js" defer></script>
+  <!-- Raise ?v= when app.js, styles.css or config.js change, so browsers drop their old copy. -->
+  <script src="app.js?v=4" defer></script>
 </body>
 </html>

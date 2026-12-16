@@ -1,14 +1,16 @@
 (function () {
   'use strict';
 
-  var KEY = 'oqushy.v1';
+  // Tasks made without an account live under GUEST_KEY; each account gets its own key on the device.
+  var GUEST_KEY = 'oqushy.v1';
+  var storageKey = GUEST_KEY;
   var CATS = { homework: 'Homework', project: 'Project', research: 'Research', activity: 'Activity' };
   var MODE_NAMES = { focus: 'Focus block', short: 'Short break', long: 'Long break' };
   var START_LABEL = { focus: 'Start focus', short: 'Start break', long: 'Start break' };
   var DEFAULT_LENGTHS = { focus: 25, short: 5, long: 15 };
   var ROUTES = ['tasks', 'week', 'focus', 'settings'];
 
-  var state = { tasks: [], sessions: [], lengths: Object.assign({}, DEFAULT_LENGTHS), theme: null, timer: null };
+  var state = freshState();
   var storageOk = true;
   var weekOffset = 0;
   var editingId = null;
@@ -54,45 +56,77 @@
     el.hidden = !msg;
   }
 
-  function load() {
-    var raw = null;
-    try { raw = localStorage.getItem(KEY); } catch (e) { storageOk = false; }
-    if (!storageOk) {
-      showNotice('This browser won’t save your tasks (private window or blocked storage). They disappear when you close the tab. Use a normal window to keep them.');
-      return;
-    }
-    if (!raw) return;
-    try {
-      var data = JSON.parse(raw);
-      state.tasks = Array.isArray(data.tasks) ? data.tasks.filter(validTask) : [];
-      state.sessions = Array.isArray(data.sessions) ? data.sessions.filter(function (s) { return s && typeof s.at === 'number'; }) : [];
+  function freshState() {
+    return { tasks: [], sessions: [], lengths: Object.assign({}, DEFAULT_LENGTHS), theme: null, timer: null, savedAt: 0 };
+  }
+
+  function applyData(data) {
+    var s = freshState();
+    if (data && typeof data === 'object') {
+      s.tasks = Array.isArray(data.tasks) ? data.tasks.filter(validTask) : [];
+      s.sessions = Array.isArray(data.sessions) ? data.sessions.filter(function (x) { return x && typeof x.at === 'number'; }) : [];
       if (data.lengths) {
         ['focus', 'short', 'long'].forEach(function (k) {
           var v = Number(data.lengths[k]);
-          if (v >= 1 && v <= 120) state.lengths[k] = Math.round(v);
+          if (v >= 1 && v <= 120) s.lengths[k] = Math.round(v);
         });
       }
-      state.theme = data.theme === 'dark' || data.theme === 'light' ? data.theme : null;
-      state.timer = data.timer && MODE_NAMES[data.timer.mode] ? data.timer : null;
+      s.theme = data.theme === 'dark' || data.theme === 'light' ? data.theme : null;
+      s.timer = data.timer && MODE_NAMES[data.timer.mode] ? data.timer : null;
+      s.savedAt = Number(data.savedAt) || 0;
+    }
+    state = s;
+  }
+
+  function readLocal(key) {
+    var raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  }
+
+  function load() {
+    var raw = null;
+    try { raw = localStorage.getItem(storageKey); } catch (e) { storageOk = false; }
+    if (!storageOk) {
+      applyData(null);
+      showNotice('This browser won’t save your tasks on this device (private window or blocked storage).' +
+        (account ? ' They’re still saved to your account while you’re online.' : ' They disappear when you close the tab. Use a normal window to keep them.'));
+      return;
+    }
+    if (!raw) { applyData(null); return; }
+    try {
+      applyData(JSON.parse(raw));
     } catch (e) {
-      try { localStorage.setItem(KEY + '.unreadable', raw); } catch (e2) {}
-      showNotice('Your saved data couldn’t be read, so the planner started empty. The old copy is still in this browser as "oqushy.v1.unreadable".');
+      applyData(null);
+      try { localStorage.setItem(storageKey + '.unreadable', raw); } catch (e2) {}
+      showNotice('Your saved data couldn’t be read, so the planner started empty. The old copy is still in this browser as "' + storageKey + '.unreadable".');
     }
   }
 
   function validTask(t) { return t && typeof t.id === 'string' && typeof t.title === 'string' && t.title.trim() !== ''; }
 
-  function save() {
+  function snapshot() {
+    return {
+      tasks: state.tasks, sessions: state.sessions, lengths: state.lengths,
+      theme: state.theme, timer: state.timer, savedAt: state.savedAt
+    };
+  }
+
+  function writeLocal() {
     if (!storageOk) return;
     try {
-      localStorage.setItem(KEY, JSON.stringify({
-        tasks: state.tasks, sessions: state.sessions, lengths: state.lengths,
-        theme: state.theme, timer: state.timer
-      }));
+      localStorage.setItem(storageKey, JSON.stringify(snapshot()));
     } catch (e) {
       storageOk = false;
-      showNotice('Couldn’t save: browser storage is full or blocked. Anything you add now is lost when you close the tab.');
+      showNotice('Couldn’t save on this device: browser storage is full or blocked.' +
+        (account ? ' Changes still go to your account while you’re online.' : ' Anything you add now is lost when you close the tab.'));
     }
+  }
+
+  function save() {
+    state.savedAt = Date.now();
+    writeLocal();
+    try { localStorage.setItem('oqushy.theme', state.theme || ''); } catch (e) {}
+    scheduleCloudSave();
   }
 
   function toast(message, opts) {
@@ -388,6 +422,7 @@
 
   function renderTimer() {
     var tm = state.timer;
+    if (!tm) return; // nobody is signed in yet, so there is no timer
     var remaining = tm.running ? Math.max(0, tm.endsAt - Date.now()) : tm.remainingMs;
     var total = lengthMs(tm.mode);
     var p = total ? Math.min(1, Math.max(0, 1 - remaining / total)) : 0;
@@ -405,6 +440,7 @@
 
   function tick() {
     var tm = state.timer;
+    if (!tm) return;
     if (tm.running && tm.endsAt - Date.now() <= 0) completeTimer();
     renderTimer();
   }
@@ -533,11 +569,386 @@
     renderTasks(); renderWeek(); renderFocusTasks(); renderFocusSide();
   }
 
-  function init() {
+  var cfg = window.OQUSHY_CONFIG || {};
+  var configured = !!(cfg.supabaseUrl && cfg.supabaseAnonKey);
+  var sb = null;
+  if (configured && window.supabase && window.supabase.createClient) {
+    // PKCE puts the sign-in code in ?code=, which keeps the #/tasks style routes free.
+    sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+      auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    });
+  }
+  var account = null;
+  var cloudTimer = null;
+  var cloudBusy = false;
+  var cloudAgain = false;
+  var syncState = 'idle';
+  var lastSynced = 0;
+  var fmtTime = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+  var NEEDLE = { login: -40, signup: 40, forgot: 180, reset: 0 };
+
+  function userFrom(u) {
+    var meta = (u && u.user_metadata) || {};
+    var email = (u && u.email) || '';
+    return { id: u.id, email: email, name: String(meta.name || '').trim() || email.split('@')[0] };
+  }
+
+  function appUrl() { return location.origin + location.pathname; }
+
+  function scheduleCloudSave() {
+    if (!sb || !account) return;
+    clearTimeout(cloudTimer);
+    setSync('saving');
+    cloudTimer = setTimeout(pushCloud, 1200);
+  }
+
+  async function pushCloud() {
+    clearTimeout(cloudTimer);
+    if (!sb || !account) return true;
+    if (cloudBusy) { cloudAgain = true; return false; }
+    cloudBusy = true;
+    setSync('saving');
+    var res;
+    try {
+      res = await sb.from('planner_data').upsert({
+        user_id: account.id, data: snapshot(), updated_at: new Date(state.savedAt || Date.now()).toISOString()
+      });
+    } catch (e) { res = { error: e }; }
+    cloudBusy = false;
+    if (res.error) { setSync(navigator.onLine === false ? 'offline' : 'error'); return false; }
+    lastSynced = Date.now();
+    setSync('saved');
+    if (cloudAgain) { cloudAgain = false; return pushCloud(); }
+    return true;
+  }
+
+  async function pullCloud() {
+    setSync('saving');
+    var res;
+    try {
+      res = await sb.from('planner_data').select('data, updated_at').eq('user_id', account.id).maybeSingle();
+    } catch (e) { res = { error: e }; }
+    if (res.error) {
+      setSync(navigator.onLine === false ? 'offline' : 'error');
+      toast('Couldn’t load your tasks from your account. Showing the copy saved on this device.');
+      return;
+    }
+    var row = res.data;
+    if (row && row.data) {
+      // Changes made offline on this device are newer than the cloud copy: send them up instead.
+      if (state.savedAt > (Date.parse(row.updated_at) || 0)) { await pushCloud(); return; }
+      applyData(row.data);
+      writeLocal();
+      lastSynced = Date.now();
+      setSync('saved');
+      return;
+    }
+    // First time this account syncs: bring along tasks made on this device without an account.
+    var guest = null;
+    var moved = false;
+    try { guest = readLocal(GUEST_KEY); } catch (e) {}
+    if (!state.tasks.length && guest && Array.isArray(guest.tasks) && guest.tasks.filter(validTask).length) {
+      applyData(guest);
+      state.savedAt = Date.now();
+      writeLocal();
+      moved = true;
+    }
+    var ok = await pushCloud();
+    if (moved && ok) {
+      // Moved, not copied: a second account made on this device should not get the same tasks.
+      try { localStorage.removeItem(GUEST_KEY); } catch (e) {}
+      toast('Moved ' + plural(state.tasks.length, 'task', 'tasks') + ' from this device into your account.');
+    } else if (moved) {
+      toast('Your tasks from this device are kept here and go to your account when you’re back online.');
+    }
+  }
+
+  function setSync(s) { syncState = s; renderAccount(); }
+
+  function renderAccount() {
+    $('acctSignedIn').hidden = !account;
+    $('acctGuest').hidden = !!account;
+    if (!account) return;
+    $('acctName').textContent = account.name;
+    $('acctEmail').textContent = account.email;
+    $('syncState').textContent = {
+      idle: 'Up to date.',
+      saving: 'Saving…',
+      saved: 'Saved to your account at ' + fmtTime.format(lastSynced || Date.now()) + '.',
+      offline: 'Offline. Changes are kept on this device and saved to your account when you’re back online.',
+      error: 'Couldn’t save to your account. Changes are kept on this device, and the next change tries again.'
+    }[syncState];
+  }
+
+  function showScreen(which) {
+    var inApp = which === 'app';
+    $('authScreen').hidden = inApp;
+    document.querySelector('header.site').hidden = !inApp;
+    $('main').hidden = !inApp;
+    document.body.classList.toggle('is-auth', !inApp);
+    var loading = $('loading');
+    if (loading) loading.remove();
+  }
+
+  function authMessage(text, kind) {
+    var el = $('authMsg');
+    el.textContent = text || '';
+    el.className = 'auth-msg ' + (kind || 'error');
+    el.hidden = !text;
+  }
+
+  function setAuthMode(mode) {
+    ['login', 'signup', 'forgot', 'reset'].forEach(function (k) { $('form-' + k).hidden = k !== mode; });
+    $('tabLogin').setAttribute('aria-pressed', String(mode === 'login'));
+    $('tabSignup').setAttribute('aria-pressed', String(mode === 'signup'));
+    $('authTabs').hidden = mode === 'reset' || mode === 'forgot';
+    document.querySelector('.auth-guest').hidden = mode === 'reset';
+    $('authNeedle').style.transform = 'rotate(' + NEEDLE[mode] + 'deg)';
+    authMessage('');
+  }
+
+  function focusFirst(mode) {
+    var f = $('form-' + mode).querySelector('input');
+    if (f) f.focus();
+  }
+
+  function busy(btn, on, label) {
+    if (on) { btn.dataset.label = btn.textContent; btn.textContent = label; btn.disabled = true; }
+    else { btn.textContent = btn.dataset.label || btn.textContent; btn.disabled = !sb; }
+  }
+
+  function authError(err) {
+    var code = err && err.code;
+    var msg = (err && err.message) || '';
+    var map = {
+      invalid_credentials: 'Wrong email or password.',
+      email_not_confirmed: 'Confirm your email first. The link is in your inbox.',
+      user_already_exists: 'There is already an account with this email. Log in instead.',
+      email_exists: 'There is already an account with this email. Log in instead.',
+      weak_password: 'Choose a stronger password: at least 8 characters.',
+      same_password: 'Use a password that is different from your old one.',
+      email_address_invalid: 'Check the email address.',
+      over_email_send_rate_limit: 'Too many emails were sent. Wait a few minutes and try again.',
+      over_request_rate_limit: 'Too many attempts. Wait a few minutes and try again.'
+    };
+    if (map[code]) return map[code];
+    if (/invalid login credentials/i.test(msg)) return map.invalid_credentials;
+    if (/already registered/i.test(msg)) return map.user_already_exists;
+    if (/failed to fetch|network/i.test(msg)) return 'Couldn’t reach the server. Check your internet connection.';
+    return msg || 'Something went wrong. Try again.';
+  }
+
+  function validEmail(s) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s); }
+
+  async function onLogin(e) {
+    e.preventDefault();
+    var email = $('loginEmail').value.trim();
+    var pw = $('loginPassword').value;
+    if (!validEmail(email)) { authMessage('Check the email address.'); $('loginEmail').focus(); return; }
+    if (!pw) { authMessage('Enter your password.'); $('loginPassword').focus(); return; }
+    busy($('loginBtn'), true, 'Logging in…');
+    var r = await sb.auth.signInWithPassword({ email: email, password: pw });
+    busy($('loginBtn'), false);
+    if (r.error) { authMessage(authError(r.error)); $('loginPassword').focus(); return; }
+    $('loginPassword').value = '';
+    await enterAs(userFrom(r.data.user));
+  }
+
+  async function onSignup(e) {
+    e.preventDefault();
+    var name = $('signupName').value.trim();
+    var email = $('signupEmail').value.trim();
+    var pw = $('signupPassword').value;
+    if (!name) { authMessage('Add your name.'); $('signupName').focus(); return; }
+    if (!validEmail(email)) { authMessage('Check the email address.'); $('signupEmail').focus(); return; }
+    if (pw.length < 8) { authMessage('Use at least 8 characters for the password.'); $('signupPassword').focus(); return; }
+    busy($('signupBtn'), true, 'Creating account…');
+    var r = await sb.auth.signUp({ email: email, password: pw, options: { data: { name: name }, emailRedirectTo: appUrl() } });
+    busy($('signupBtn'), false);
+    if (r.error) { authMessage(authError(r.error)); return; }
+    var user = r.data && r.data.user;
+    // With email confirmation on, Supabase answers an existing address with a user that has no identities.
+    if (user && Array.isArray(user.identities) && user.identities.length === 0) {
+      authMessage('There is already an account with this email. Log in instead.');
+      return;
+    }
+    $('signupPassword').value = '';
+    $('signupName').value = '';
+    $('signupEmail').value = '';
+    if (r.data.session) { await enterAs(userFrom(user)); return; }
+    setAuthMode('login');
+    $('loginEmail').value = email;
+    authMessage('Almost done. We sent a link to ' + email + '. Open it to confirm your email, then log in here.', 'info');
+  }
+
+  async function onForgot(e) {
+    e.preventDefault();
+    var email = $('forgotEmail').value.trim();
+    if (!validEmail(email)) { authMessage('Check the email address.'); $('forgotEmail').focus(); return; }
+    busy($('forgotBtn'), true, 'Sending…');
+    var r = await sb.auth.resetPasswordForEmail(email, { redirectTo: appUrl() + '?reset=1' });
+    busy($('forgotBtn'), false);
+    if (r.error) { authMessage(authError(r.error)); return; }
+    authMessage('If there is an account for ' + email + ', a link to set a new password is on its way.', 'info');
+  }
+
+  async function onReset(e) {
+    e.preventDefault();
+    var pw = $('resetPassword').value;
+    if (pw.length < 8) { authMessage('Use at least 8 characters for the password.'); $('resetPassword').focus(); return; }
+    busy($('resetBtn'), true, 'Saving…');
+    var r = await sb.auth.updateUser({ password: pw });
+    busy($('resetBtn'), false);
+    if (r.error) { authMessage(authError(r.error)); return; }
+    $('resetPassword').value = '';
+    await enterAs(userFrom(r.data.user));
+    toast('Password changed.');
+  }
+
+  async function enterAs(user) {
+    stopTicker();
+    account = user;
+    storageKey = user ? GUEST_KEY + '.' + user.id : GUEST_KEY;
+    storageOk = true;
+    showNotice('');
+    try { localStorage.setItem('oqushy.mode', user ? 'user' : 'guest'); } catch (e) {}
     load();
+    syncState = 'idle';
+    if (user && sb) await pullCloud();
     restoreTimer();
     applyTheme(state.theme);
     lastDay = todayStr();
+    showScreen('app');
+    renderNotifState();
+    renderAll();
+    renderAccount();
+    route();
+    renderTimer();
+    checkReminders();
+    var h = document.querySelector('.view:not([hidden]) h2');
+    if (h) h.focus();
+  }
+
+  function leaveApp(mode) {
+    stopTicker();
+    clearTimeout(cloudTimer);
+    account = null;
+    storageKey = GUEST_KEY;
+    applyData(null);
+    try { localStorage.removeItem('oqushy.mode'); } catch (e) {}
+    document.title = 'Oqushy Compass | Student planner';
+    // Shared computers: the next person should not see the last person's name or email.
+    document.querySelectorAll('#authScreen input').forEach(function (i) { i.value = ''; });
+    showScreen('auth');
+    setAuthMode(mode || 'login');
+    focusFirst(mode || 'login');
+  }
+
+  async function logOut() {
+    if (!account || !sb) { leaveApp('login'); return; }
+    var saved = syncState === 'saved' || syncState === 'idle' || await pushCloud();
+    if (!saved) {
+      toast('Your last changes aren’t saved to your account yet. Connect to the internet, then log out.', { sticky: true });
+      return;
+    }
+    var key = storageKey;
+    account = null;
+    try { await sb.auth.signOut(); } catch (e) {}
+    // The tasks stay in the account; remove the copy so the next person on this device can't see them.
+    try { localStorage.removeItem(key); } catch (e) {}
+    leaveApp('login');
+  }
+
+  async function deleteAccount() {
+    var r;
+    try { r = await sb.rpc('delete_my_account'); } catch (e) { r = { error: e }; }
+    if (r.error) { toast('Couldn’t delete the account. ' + authError(r.error)); return; }
+    var key = storageKey;
+    account = null;
+    try { await sb.auth.signOut(); } catch (e) {}
+    try { localStorage.removeItem(key); } catch (e) {}
+    leaveApp('login');
+    authMessage('Your account and its tasks were deleted.', 'info');
+  }
+
+  function setupAuth() {
+    $('tabLogin').addEventListener('click', function () { setAuthMode('login'); focusFirst('login'); });
+    $('tabSignup').addEventListener('click', function () { setAuthMode('signup'); focusFirst('signup'); });
+    $('forgotLink').addEventListener('click', function () {
+      $('forgotEmail').value = $('loginEmail').value.trim();
+      setAuthMode('forgot'); focusFirst('forgot');
+    });
+    $('backToLogin').addEventListener('click', function () { setAuthMode('login'); focusFirst('login'); });
+    $('form-login').addEventListener('submit', onLogin);
+    $('form-signup').addEventListener('submit', onSignup);
+    $('form-forgot').addEventListener('submit', onForgot);
+    $('form-reset').addEventListener('submit', onReset);
+    $('guestBtn').addEventListener('click', function () { enterAs(null); });
+    document.querySelectorAll('.pw-toggle').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var input = $(b.getAttribute('aria-controls'));
+        var show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        b.textContent = show ? 'Hide' : 'Show';
+        b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      });
+    });
+    $('logoutBtn').addEventListener('click', logOut);
+    $('toSignupBtn').addEventListener('click', function () { leaveApp('signup'); });
+    $('toLoginBtn').addEventListener('click', function () { leaveApp('login'); });
+    $('deleteAcctBtn').addEventListener('click', function () { $('confirmDialog').showModal(); });
+    $('confirmDialog').addEventListener('close', function () {
+      if ($('confirmDialog').returnValue === 'delete') deleteAccount();
+    });
+    window.addEventListener('online', function () {
+      if (account && (syncState === 'offline' || syncState === 'error')) pushCloud();
+    });
+
+    var setup = $('authSetup');
+    if (!configured) {
+      setup.textContent = 'Accounts aren’t connected yet: add your Supabase project to config.js (see the README). You can still use the planner on this device.';
+    } else if (!sb) {
+      setup.textContent = 'Couldn’t load the sign-in library. Check your internet connection and reload the page. You can still use the planner on this device.';
+    }
+    setup.hidden = !!sb;
+    ['loginBtn', 'signupBtn', 'forgotBtn', 'resetBtn'].forEach(function (id) { $(id).disabled = !sb; });
+
+    if (sb) {
+      sb.auth.onAuthStateChange(function (event) {
+        // Logged out in another tab.
+        if (event === 'SIGNED_OUT' && account) leaveApp('login');
+      });
+    }
+  }
+
+  async function boot() {
+    setupOnce();
+    setupAuth();
+    var params = new URLSearchParams(location.search);
+    var cameFromLink = params.has('code') || params.has('reset') || params.has('error_description');
+    var linkError = params.get('error_description');
+    var session = null;
+    if (sb) {
+      try { session = (await sb.auth.getSession()).data.session; } catch (e) {}
+    }
+    if (cameFromLink) history.replaceState(null, '', location.pathname + location.hash);
+
+    if (session && params.has('reset')) { showScreen('auth'); setAuthMode('reset'); focusFirst('reset'); return; }
+    if (session) { await enterAs(userFrom(session.user)); return; }
+
+    var mode = null;
+    try { mode = localStorage.getItem('oqushy.mode'); } catch (e) {}
+    if (mode === 'guest' && !cameFromLink) { await enterAs(null); return; }
+
+    showScreen('auth');
+    setAuthMode('login');
+    if (linkError) authMessage(linkError + '. If you just confirmed your email, log in below.');
+    else if (cameFromLink && sb) authMessage('That link didn’t sign you in on this device. If you just confirmed your email, log in below.', 'info');
+    focusFirst('login');
+  }
+
+  function setupOnce() {
+    applyTheme(readThemePref());
 
     $('addTask').addEventListener('click', function () { openDialog(null); });
     $('cancelBtn').addEventListener('click', function () { $('taskDialog').close(); });
@@ -602,13 +1013,16 @@
       if (todayStr() !== lastDay) { lastDay = todayStr(); renderAll(); }
     }, 15000);
 
-    renderNotifState();
-    renderAll();
-    route();
-    renderTimer();
-    $('loading').remove();
-    checkReminders();
+    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    }
   }
 
-  init();
+  function readThemePref() {
+    var t = null;
+    try { t = localStorage.getItem('oqushy.theme'); } catch (e) {}
+    return t === 'light' || t === 'dark' ? t : null;
+  }
+
+  boot();
 })();
