@@ -1,7 +1,7 @@
 // Keeps the app shell on the phone so it opens without internet. Supabase requests always go to the network.
-const CACHE = 'oqushy-v4';
+const CACHE = 'oqushy-v5';
 const LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js';
-const SHELL = ['./', 'index.html', 'styles.css?v=4', 'app.js?v=4', 'config.js?v=4', 'manifest.webmanifest',
+const SHELL = ['./', 'index.html', 'styles.css?v=5', 'app.js?v=5', 'config.js?v=5', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {

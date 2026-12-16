@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#FBDDE8">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -22,7 +22,7 @@
     })();
   </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous" defer></script>
-  <script src="config.js?v=4" defer></script>
+  <script src="config.js?v=5" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -130,14 +130,30 @@
   <header class="site" hidden>
     <div class="wrap masthead">
       <h1 class="brand"><a href="#/tasks">Oqushy Compass</a></h1>
-      <p class="today" id="todayLine"></p>
+      <div class="bearing">
+        <p class="today" id="todayLine"></p>
+        <svg class="mini-compass" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+          <circle class="ring" cx="100" cy="100" r="88"></circle>
+          <g class="ticks">
+            <line x1="100" y1="12" x2="100" y2="34"></line>
+            <line x1="188" y1="100" x2="166" y2="100"></line>
+            <line x1="100" y1="188" x2="100" y2="166"></line>
+            <line x1="12" y1="100" x2="34" y2="100"></line>
+          </g>
+          <g id="headNeedle" class="needle-turn">
+            <polygon class="needle-up" points="100,30 114,100 86,100"></polygon>
+            <polygon class="needle-down" points="100,170 114,100 86,100"></polygon>
+          </g>
+          <circle class="hub" cx="100" cy="100" r="9"></circle>
+        </svg>
+      </div>
     </div>
     <nav class="nav" aria-label="Main">
       <div class="tabs">
-        <a href="#/tasks" data-route="tasks">Tasks</a>
-        <a href="#/week" data-route="week">Week</a>
-        <a href="#/focus" data-route="focus">Focus</a>
-        <a href="#/settings" data-route="settings">Settings</a>
+        <a href="#/tasks" data-route="tasks"><span class="dir" aria-hidden="true">N</span>Tasks</a>
+        <a href="#/week" data-route="week"><span class="dir" aria-hidden="true">E</span>Week</a>
+        <a href="#/focus" data-route="focus"><span class="dir" aria-hidden="true">S</span>Focus</a>
+        <a href="#/settings" data-route="settings"><span class="dir" aria-hidden="true">W</span>Settings</a>
       </div>
     </nav>
   </header>
@@ -150,9 +166,15 @@
 
     <section id="view-tasks" class="view" aria-labelledby="h-tasks" hidden>
       <div class="view-head">
-        <div>
-          <h2 id="h-tasks" tabindex="-1">Tasks</h2>
-          <p class="sub" id="tasksSub"></p>
+        <div class="tasks-title">
+          <div class="page-day" aria-hidden="true">
+            <span class="page-day-top" id="pageDow"></span>
+            <span class="page-day-num" id="pageNum"></span>
+          </div>
+          <div>
+            <h2 id="h-tasks" tabindex="-1">Tasks</h2>
+            <p class="sub" id="tasksSub"></p>
+          </div>
         </div>
         <button type="button" class="btn primary" id="addTask">Add task</button>
       </div>
@@ -428,6 +450,6 @@
   <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 
   <!-- Raise ?v= when app.js, styles.css or config.js change, so browsers drop their old copy. -->
-  <script src="app.js?v=4" defer></script>
+  <script src="app.js?v=5" defer></script>
 </body>
 </html>

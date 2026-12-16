@@ -6,14 +6,14 @@
 </p>
 
 <p align="center">
-  <img src="screenshots/signin.jpg" width="800" alt="Sign-in screen: pink cover with the name and a compass on the left, Log in and Create account tabs on the right">
+  <img src="screenshots/signin.png" width="800" alt="Sign-in screen: plum cover with the name and a compass on the left, Log in and Create account tabs on the right">
 </p>
 
 <table align="center">
   <tr>
-    <td align="center"><img src="screenshots/tasks.jpg" width="250" alt="Tasks screen with overdue, today and coming up groups"></td>
-    <td align="center"><img src="screenshots/week.jpg" width="250" alt="Week screen on a phone, one row per day"></td>
-    <td align="center"><img src="screenshots/focus.jpg" width="250" alt="Focus screen on a phone with the compass timer"></td>
+    <td align="center"><img src="screenshots/tasks.png" width="380" alt="Tasks screen with overdue, coming up and no date groups"></td>
+    <td align="center"><img src="screenshots/week.png" width="380" alt="Week screen with one row per day"></td>
+    <td align="center"><img src="screenshots/focus.png" width="380" alt="Focus screen with the compass timer"></td>
   </tr>
   <tr>
     <td align="center">Tasks</td>

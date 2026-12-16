@@ -9,6 +9,8 @@
   var START_LABEL = { focus: 'Start focus', short: 'Start break', long: 'Start break' };
   var DEFAULT_LENGTHS = { focus: 25, short: 5, long: 15 };
   var ROUTES = ['tasks', 'week', 'focus', 'settings'];
+  var headNeedleDeg = 0;
+  var justDone = null;
 
   var state = freshState();
   var storageOk = true;
@@ -167,7 +169,7 @@
     if (t.date) due = '<span>Due ' + esc(dayLabel(t.date)) + (t.time ? ' at ' + esc(t.time) : '') + '</span>';
     var rem = '';
     if (t.remind !== '' && t.remind != null && !t.done && t.date) rem = '<span>Reminder</span>';
-    return '<li class="task' + (t.done ? ' is-done' : '') + '" data-id="' + esc(t.id) + '">' +
+    return '<li class="task' + (t.done ? ' is-done' : '') + (t.id === justDone ? ' just-done' : '') + '" data-id="' + esc(t.id) + '">' +
       '<span class="tick-wrap"><input class="tick" type="checkbox" data-act="toggle"' + (t.done ? ' checked' : '') +
       ' aria-label="Mark ' + esc(t.title) + ' as done"></span>' +
       '<button type="button" class="task-body" data-act="edit"><span class="sr-only">Edit </span>' +
@@ -179,7 +181,7 @@
 
   function groupHtml(cls, title, list) {
     if (!list.length) return '';
-    return '<section class="group ' + cls + '"><h3>' + title + ' <span class="count">' + list.length + '</span></h3>' +
+    return '<section class="group ' + cls + '"><h3><span class="hl">' + title + '</span> <span class="count">' + list.length + '</span></h3>' +
       '<ul class="tasks">' + list.map(taskHtml).join('') + '</ul></section>';
   }
 
@@ -369,8 +371,10 @@
     if (!t) return;
     t.done = done;
     t.doneAt = done ? Date.now() : null;
+    justDone = done ? id : null;
     save();
     renderAll();
+    justDone = null;
   }
 
   function notifySupported() { return 'Notification' in window; }
@@ -557,6 +561,11 @@
     document.querySelectorAll('.nav a').forEach(function (a) {
       if (a.dataset.route === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    // Tabs sit on the compass points (N, E, S, W); turn the short way round.
+    var target = ROUTES.indexOf(name) * 90;
+    var delta = ((target - headNeedleDeg) % 360 + 540) % 360 - 180;
+    headNeedleDeg += delta;
+    $('headNeedle').style.transform = 'rotate(' + headNeedleDeg + 'deg)';
     if (name === 'focus') renderTimer();
     if (name === 'week' && weekOffset === 0 && window.matchMedia('(max-width: 719px)').matches) {
       var row = document.querySelector('.day-row.is-today');
@@ -565,7 +574,10 @@
   }
 
   function renderAll() {
-    $('todayLine').textContent = fmtDay.format(new Date());
+    var now = new Date();
+    $('todayLine').textContent = fmtDay.format(now);
+    $('pageDow').textContent = now.toLocaleDateString('en-GB', { weekday: 'short' });
+    $('pageNum').textContent = now.getDate();
     renderTasks(); renderWeek(); renderFocusTasks(); renderFocusSide();
   }
 
