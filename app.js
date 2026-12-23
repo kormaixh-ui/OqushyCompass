@@ -156,6 +156,7 @@
     writeLocal();
     try { localStorage.setItem('oqushy.theme', state.theme || ''); } catch (e) {}
     scheduleCloudSave();
+    syncPhoneReminders();
   }
 
   function toast(message, opts) {
@@ -417,6 +418,7 @@
     $('taskDialog').close();
     renderAll();
     checkReminders();
+    if (phone && remind !== '') phone.askNotifications(false);
   }
 
   function deleteTask(id) {
@@ -479,12 +481,36 @@
     toast('Added "' + q.title + '"' + (q.date ? ', due ' + duePhrase(q) : '') + '.');
   }
 
+  // The Android app adds this object; in a browser it is missing.
+  var phone = window.OqushyPhone || null;
+  // Android keeps its own copy of the reminders, so they arrive when the app is closed.
+  function syncPhoneReminders() {
+    if (!phone) return;
+    var now = Date.now();
+    var list = state.tasks.filter(function (t) { var r = remindAt(t); return !t.done && !t.notified && r && r.getTime() > now; })
+      .map(function (t) { return { id: t.id, at: remindAt(t).getTime(), title: t.title, text: dueFrom(t, remindAt(t)) }; })
+      .sort(function (a, b) { return a.at - b.at; }).slice(0, 200);
+    phone.setReminders(JSON.stringify(list));
+  }
+  // Read when the reminder arrives, so "tomorrow" is counted from that day.
+  function dueFrom(t, when) {
+    var days = Math.round((parseLocal(t.date, '12:00') - new Date(when.getFullYear(), when.getMonth(), when.getDate(), 12)) / 864e5);
+    return 'Due ' + (days === 0 ? 'today' : days === 1 ? 'tomorrow' : 'on ' + fmtDay.format(parseLocal(t.date))) + (t.time ? ' at ' + t.time : '');
+  }
+
   function notifySupported() { return 'Notification' in window; }
 
   function renderNotifState() {
     var btn = $('notifBtn'), msg = $('notifState');
+    if (phone) {
+      var on = phone.notificationsOn();
+      $('notifTitle').textContent = 'Phone notifications';
+      $('notifFoot').textContent = 'Choose a reminder when you add or edit a task. It arrives at the time you set, even when the app is closed.';
+      msg.textContent = on ? 'On' : 'Off. Reminders only show up while the app is open.';
+      btn.hidden = on; return;
+    }
     if (!notifySupported()) {
-      msg.textContent = inApp ? 'Not in the Android app yet. Reminders show up here while the app is open.' : 'Not supported in this browser.';
+      msg.textContent = 'Not supported in this browser.';
       btn.hidden = true; return;
     }
     var p = Notification.permission;
@@ -683,6 +709,7 @@
     $('pageDow').textContent = now.toLocaleDateString('en-GB', { weekday: 'short' });
     $('pageNum').textContent = now.getDate();
     renderTasks(); renderWeek(); renderFocusTasks(); renderFocusSide(); renderTrail(); fillHours();
+    syncPhoneReminders();
   }
 
   var chat = [], draft = null, waiting = null, chipRuns = [];
@@ -899,14 +926,21 @@
       say((ru ? 'Начни с «' + t.title + '». ' : 'Start with “' + t.title + '”. ') + why, { chips: [{ label: ru ? 'Включить таймер' : 'Start the timer', run: function () { act('focus', '', lang, t); } }] });
 
     } else if (intent === 'add') {
-      var title = when.title.replace(ADD_WORDS, '').replace(/\s+(?:is due|due|on my list|to my list|в список)$/i, '').trim();
+      var title = when.title.replace(ADD_WORDS, '').replace(/^(?:the|my)\s+/i, '').replace(/\s+(?:is due|due|on my list|to my list|в список)$/i, '').trim();
       if (!title) { waiting = { intent: 'add', lang: lang }; say(ru ? 'Что добавить? Напиши задачу и день.' : 'What should I add? Write the task and the day.'); return; }
       title = title.charAt(0).toUpperCase() + title.slice(1);
       var cat = /project|poster|проект|плакат/i.test(title) ? 'project' : /research|реферат|исследован/i.test(title) ? 'research'
         : /club|training|practice match|rehearsal|кружок|тренировк|секци|репетици/i.test(title) ? 'activity' : 'homework';
       var added = { id: uid(), title: title.slice(0, 120), cat: cat, date: when.date, time: when.time, remind: '', notes: '', done: false, doneAt: null, notified: false, created: Date.now() };
+      // "Remind me" means a reminder at the due time, if that is still ahead.
+      var wants = /remind|напомн/i.test(text), at = wants && when.date ? remindAt(Object.assign({}, added, { remind: '0' })) : null, note = '';
+      if (at && at > now) {
+        added.remind = '0';
+        note = ru ? ' Напомню в ' + (when.time || '09:00') + (phone ? '.' : ', если страница будет открыта.') : ' I’ll remind you at ' + (when.time || '09:00') + (phone ? '.' : ' if this page is open.');
+      } else if (wants) note = ru ? ' Для напоминания нужны день и время, которые ещё не прошли.' : ' A reminder needs a day and time that are still ahead.';
       state.tasks.push(added); save(); renderAll();
-      say((ru ? 'Добавил: ' : 'Added: ') + title + (when.date ? ', ' + onDay(when.date, lang) + (when.time ? (ru ? ' в ' : ' at ') + when.time : '') : ru ? ', без срока' : ', no due date') + '.', { chips: [
+      if (phone && added.remind) phone.askNotifications(false);
+      say((ru ? 'Добавил: ' : 'Added: ') + title + (when.date ? ', ' + onDay(when.date, lang) + (when.time ? (ru ? ' в ' : ' at ') + when.time : '') : ru ? ', без срока' : ', no due date') + '.' + note, { chips: [
         { label: ru ? 'Отменить' : 'Undo', run: function () { state.tasks = state.tasks.filter(function (x) { return x.id !== added.id; }); save(); renderAll(); say(ru ? 'Убрал.' : 'Removed.'); } }, starters(lang)[0]] });
 
     } else if (intent === 'split') {
@@ -968,7 +1002,7 @@
   function hear(text) {
     text = text.trim();
     if (!text) return;
-    var lang = WEEK.langOf(text), guess = WEEK.classify(text), w = waiting;
+    var lang = WEEK.langOf(text), guess = /^\s*(?:remind me|напомни)(?=\s)/i.test(text) ? { intent: 'add', sure: 1 } : WEEK.classify(text), w = waiting;
     chat.push({ who: 'you', text: text });
     waiting = null;
     var known = w && w.task && taskById(w.task);
@@ -1297,6 +1331,7 @@
     stopTicker();
     clearTimeout(cloudTimer);
     account = null;
+    if (phone) phone.clearReminders();
     resetChat();
     storageKey = GUEST_KEY;
     applyData(null);
@@ -1507,7 +1542,9 @@
     darkQuery.addEventListener('change', function () {
       if (state.theme !== 'light' && state.theme !== 'dark') applyTheme(null);
     });
+    window.addEventListener('oqushy-notifications', renderNotifState);
     $('notifBtn').addEventListener('click', function () {
+      if (phone) { phone.askNotifications(true); return; }
       if (!notifySupported()) return;
       Notification.requestPermission().then(renderNotifState, renderNotifState);
     });

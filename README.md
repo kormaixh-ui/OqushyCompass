@@ -47,7 +47,8 @@
 - **Quick add.** Type a task in one line, like `Essay plan tomorrow 18:00` or
   `Bio quiz fri`, and press Enter. The line under the field shows the due date it understood.
   It knows today, tomorrow, weekdays, dates like 20.12 and times like 18:00 or 6pm.
-- **Android app:** `oqushy-compass.apk`, built from the `android` folder.
+- **Android app:** `oqushy-compass.apk`, built from the `android` folder. It sends phone
+  notifications for reminders even when it is closed.
 - **Install on a phone without the APK:** open the site, then "Add to Home screen" (Android Chrome) or
   Share > "Add to Home Screen" (iPhone Safari).
 
@@ -119,12 +120,13 @@ over the old version if it is signed with the same key.
 
 ## Limits
 
-- The APK is signed and passes Android's signature check, but it has not been run on a phone yet.
+- The APK is signed and passes Android's signature check, but it has not been run on a phone
+  yet, notifications included.
 - W.E.E.K doesn't understand Kazakh yet, and it guesses how long work takes: one block for
   homework, two for a test or an essay, three for a project.
-- The Android app has no system notifications. Reminders show inside it while it is open.
 - Password reset opens the website, because the link in the email leads there.
-- Reminders only fire while the app is open. A web app has no way to wake itself up.
+- On the website, reminders only fire while the page is open. The Android app doesn't have this limit,
+  but it learns about tasks added on another device only when you open it.
 - If you edit on two devices at once, the last save wins. There is no merging.
 - Sign-up, log in, saving to the account, loading it on the next log in and deleting the
   account were checked on the real Supabase project with email confirmation turned off.
