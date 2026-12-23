@@ -1,13 +1,17 @@
 package kz.oqushy.compass;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.WindowInsets;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -50,6 +54,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         web.setWebViewClient(new Client());
+        web.addJavascriptInterface(new Phone(), "OqushyPhone");
 
         if (state == null || web.restoreState(state) == null) web.loadUrl("https://" + HOST + "/index.html");
     }
@@ -64,6 +69,62 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (web.canGoBack()) web.goBack();
         else super.onBackPressed();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        tellPage();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        super.onRequestPermissionsResult(code, names, results);
+        tellPage();
+    }
+
+    private void tellPage() {
+        web.evaluateJavascript("window.dispatchEvent(new Event('oqushy-notifications'))", null);
+    }
+
+    /** What app.js can call. Only pages from HOST load in this WebView, so no other site can reach it. */
+    private class Phone {
+        @JavascriptInterface
+        public void setReminders(String json) {
+            Reminders.replace(getApplicationContext(), json);
+        }
+
+        @JavascriptInterface
+        public void clearReminders() {
+            Reminders.clear(getApplicationContext());
+        }
+
+        @JavascriptInterface
+        public boolean notificationsOn() {
+            return Reminders.allowed(getApplicationContext());
+        }
+
+        /** fromButton: also open the system settings when Android will not show its question again. */
+        @JavascriptInterface
+        public void askNotifications(boolean fromButton) {
+            runOnUiThread(() -> ask(fromButton));
+        }
+    }
+
+    private void ask(boolean fromButton) {
+        if (Reminders.allowed(this)) return;
+        boolean asked = getPreferences(MODE_PRIVATE).getBoolean("asked", false);
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                && (!asked || (fromButton && shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)))) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("asked", true).apply();
+            requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
+        } else if (fromButton) {
+            Intent i = Build.VERSION.SDK_INT >= 26
+                    ? new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                    : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null));
+            startActivity(i);
+        }
     }
 
     private class Client extends WebViewClient {
