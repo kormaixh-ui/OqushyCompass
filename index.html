@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Oqushy Compass | Student planner</title>
-  <meta name="description" content="A school planner with deadlines, a week view, reminders and a Pomodoro timer.">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23FBDDE8'/%3E%3Cpolygon points='16,4 22,16 10,16' fill='%23E58AAC'/%3E%3Cpolygon points='16,28 22,16 10,16' fill='%232F5DA8'/%3E%3C/svg%3E">
+  <meta name="description" content="A school planner with deadlines, a calendar, a focus timer and W.E.E.K, an assistant that plans your study time.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23FBDDE8'/%3E%3Ccircle cx='16' cy='16' r='12' fill='%23FFFFFF' stroke='%232F5DA8' stroke-width='3'/%3E%3Cg transform='rotate(20 16 16)'%3E%3Cpolygon points='16,6 18.4,16 13.6,16' fill='%23BE4672'/%3E%3Cpolygon points='16,26 18.4,16 13.6,16' fill='%23DCE8F8' stroke='%236B7FA3' stroke-width='.6'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='1.8' fill='%231E2A44'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Unbounded:wght@600;700&display=swap">
+  <link rel="stylesheet" href="styles.css?v=10">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#FBDDE8">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -22,30 +22,31 @@
     })();
   </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous" defer></script>
-  <script src="config.js?v=5" defer></script>
+  <script src="config.js?v=10" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
 
   <section id="authScreen" class="auth" aria-labelledby="authTitle" hidden>
     <div class="auth-cover">
+      <svg class="auth-hills" viewBox="0 0 700 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 78 C60 78 70 40 140 40 S230 84 300 84 S400 22 470 22 S580 66 700 52 V100 H0 Z"></path></svg>
       <div>
         <h1 class="auth-brand" id="authTitle">Oqushy Compass</h1>
         <p class="auth-lead">Your tasks, your week and a focus timer, on every device where you log in.</p>
       </div>
-      <svg class="auth-compass" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
-        <circle class="ring" cx="100" cy="100" r="88"></circle>
-        <g class="ticks">
-          <line x1="100" y1="4" x2="100" y2="16"></line>
-          <line x1="196" y1="100" x2="184" y2="100"></line>
-          <line x1="100" y1="196" x2="100" y2="184"></line>
-          <line x1="4" y1="100" x2="16" y2="100"></line>
+      <svg class="compass auth-compass" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+        <circle class="c-bezel" cx="100" cy="100" r="92"></circle>
+        <circle class="c-face" cx="100" cy="100" r="86"></circle>
+        <g class="c-grads" data-ticks="72"></g>
+        <g class="c-letters">
+          <text class="c-n" x="100" y="46">N</text><text x="154" y="100">E</text><text x="100" y="154">S</text><text x="46" y="100">W</text>
         </g>
-        <g id="authNeedle" class="auth-needle">
-          <polygon class="needle-up" points="100,30 109,100 91,100"></polygon>
-          <polygon class="needle-down" points="100,170 109,100 91,100"></polygon>
+        <g class="c-needle" id="authNeedle">
+          <path class="c-north" d="M100 30 L107 100 L93 100 Z"></path>
+          <path class="c-south" d="M100 170 L107 100 L93 100 Z"></path>
         </g>
-        <circle class="hub" cx="100" cy="100" r="6"></circle>
+        <circle class="c-cap" cx="100" cy="100" r="6"></circle>
+        <circle class="c-pin" cx="100" cy="100" r="2.2"></circle>
       </svg>
     </div>
 
@@ -128,32 +129,32 @@
   </section>
 
   <header class="site" hidden>
+    <svg class="head-hills" id="headHills" viewBox="0 0 700 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"></svg>
     <div class="wrap masthead">
       <h1 class="brand"><a href="#/tasks">Oqushy Compass</a></h1>
       <div class="bearing">
-        <p class="today" id="todayLine"></p>
-        <svg class="mini-compass" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
-          <circle class="ring" cx="100" cy="100" r="88"></circle>
-          <g class="ticks">
-            <line x1="100" y1="12" x2="100" y2="34"></line>
-            <line x1="188" y1="100" x2="166" y2="100"></line>
-            <line x1="100" y1="188" x2="100" y2="166"></line>
-            <line x1="12" y1="100" x2="34" y2="100"></line>
+        <p class="today-line" id="todayLine"></p>
+        <a class="head-link" href="#/settings" data-route="settings">Settings</a>
+        <svg class="compass compass-small" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+          <circle class="c-bezel" cx="100" cy="100" r="92"></circle>
+          <circle class="c-face" cx="100" cy="100" r="86"></circle>
+          <g class="c-grads" data-ticks="4" data-no-north></g>
+          <path class="c-index" d="M100 30 L111 10 L89 10 Z"></path>
+          <g class="c-needle" id="headNeedle">
+            <path class="c-north" d="M100 24 L112 100 L88 100 Z"></path>
+            <path class="c-south" d="M100 176 L112 100 L88 100 Z"></path>
           </g>
-          <g id="headNeedle" class="needle-turn">
-            <polygon class="needle-up" points="100,30 114,100 86,100"></polygon>
-            <polygon class="needle-down" points="100,170 114,100 86,100"></polygon>
-          </g>
-          <circle class="hub" cx="100" cy="100" r="9"></circle>
+          <circle class="c-cap" cx="100" cy="100" r="9"></circle>
+          <circle class="c-pin" cx="100" cy="100" r="3.5"></circle>
         </svg>
       </div>
     </div>
     <nav class="nav" aria-label="Main">
       <div class="tabs">
         <a href="#/tasks" data-route="tasks"><span class="dir" aria-hidden="true">N</span>Tasks</a>
-        <a href="#/week" data-route="week"><span class="dir" aria-hidden="true">E</span>Week</a>
+        <a href="#/week" data-route="week"><span class="dir" aria-hidden="true">E</span>Calendar</a>
         <a href="#/focus" data-route="focus"><span class="dir" aria-hidden="true">S</span>Focus</a>
-        <a href="#/settings" data-route="settings"><span class="dir" aria-hidden="true">W</span>Settings</a>
+        <a href="#/assist" data-route="assist"><span class="dir" aria-hidden="true">W</span>W.E.E.K</a>
       </div>
     </nav>
   </header>
@@ -181,6 +182,15 @@
 
       <div class="tasks-layout">
         <div class="tasks-main">
+          <form id="quickAdd" class="quick-add" novalidate>
+            <label for="qaInput">Quick add</label>
+            <div class="qa-row">
+              <input id="qaInput" type="text" maxlength="120" autocomplete="off" enterkeyhint="done"
+                placeholder="Essay plan tomorrow 18:00" aria-describedby="qaHint">
+              <button type="submit" class="btn primary">Add</button>
+            </div>
+            <p class="hint" id="qaHint" aria-live="polite"></p>
+          </form>
           <div class="filters">
             <label for="catFilter">Show</label>
             <select id="catFilter">
@@ -199,7 +209,7 @@
     <section id="view-week" class="view" aria-labelledby="h-week" hidden>
       <div class="view-head">
         <div>
-          <h2 id="h-week" tabindex="-1">Week</h2>
+          <h2 id="h-week" tabindex="-1">Calendar</h2>
           <p class="sub" id="weekRange"></p>
         </div>
       </div>
@@ -224,21 +234,22 @@
             <button type="button" data-mode="long" aria-pressed="false">Long break</button>
           </div>
 
+          <!-- The bezel fills with blue as the block runs, and the needle makes one turn per block -->
           <div class="dial">
-            <svg viewBox="0 0 200 200" aria-hidden="true" focusable="false">
-              <circle class="track" cx="100" cy="100" r="88"></circle>
-              <circle class="arc" id="dialArc" cx="100" cy="100" r="88" transform="rotate(-90 100 100)"></circle>
-              <g class="ticks">
-                <line x1="100" y1="4" x2="100" y2="16"></line>
-                <line x1="196" y1="100" x2="184" y2="100"></line>
-                <line x1="100" y1="196" x2="100" y2="184"></line>
-                <line x1="4" y1="100" x2="16" y2="100"></line>
+            <svg class="compass" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+              <circle class="c-bezel is-track" cx="100" cy="100" r="92"></circle>
+              <circle class="c-arc" id="dialArc" cx="100" cy="100" r="92" transform="rotate(-90 100 100)"></circle>
+              <circle class="c-face" cx="100" cy="100" r="86"></circle>
+              <g class="c-grads" data-ticks="72"></g>
+              <g class="c-letters">
+                <text class="c-n" x="100" y="46">N</text><text x="154" y="100">E</text><text x="100" y="154">S</text><text x="46" y="100">W</text>
               </g>
-              <g id="needle">
-                <polygon class="needle-up" points="100,34 108,100 92,100"></polygon>
-                <polygon class="needle-down" points="100,166 108,100 92,100"></polygon>
+              <g class="c-needle" id="needle">
+                <path class="c-north" d="M100 30 L107 100 L93 100 Z"></path>
+                <path class="c-south" d="M100 170 L107 100 L93 100 Z"></path>
               </g>
-              <circle class="hub" cx="100" cy="100" r="5"></circle>
+              <circle class="c-cap" cx="100" cy="100" r="6"></circle>
+              <circle class="c-pin" cx="100" cy="100" r="2.2"></circle>
             </svg>
           </div>
 
@@ -265,6 +276,46 @@
 
           <p class="small lengths-link">Change the lengths in <a href="#/settings">Settings</a>.</p>
         </div>
+      </div>
+    </section>
+
+    <section id="view-assist" class="view" aria-labelledby="h-assist" hidden>
+      <div class="view-head">
+        <div>
+          <h2 id="h-assist" tabindex="-1">W.E.E.K</h2>
+          <p class="sub" id="assistSub"></p>
+        </div>
+      </div>
+
+      <!-- The next 7 days as a trail: a day climbs with the time planned on it, a flag is a deadline -->
+      <div class="trail" id="trail"></div>
+
+      <div class="assist-layout">
+        <div class="chat">
+          <div class="chat-log" id="chatLog" role="log" aria-live="polite" aria-label="Conversation with W.E.E.K"></div>
+          <form id="chatForm" class="chat-form" novalidate>
+            <label for="chatInput" class="sr-only">Message to W.E.E.K</label>
+            <input id="chatInput" type="text" maxlength="200" autocomplete="off" enterkeyhint="send" placeholder="Plan my week, not on Sunday">
+            <button type="submit" class="btn primary">Send</button>
+          </form>
+        </div>
+
+        <form class="hours" id="hoursForm" novalidate aria-labelledby="g-hours">
+          <h3 id="g-hours">When you study</h3>
+          <div class="hours-row">
+            <div class="field"><label for="hFrom">From</label><input id="hFrom" type="time" required></div>
+            <div class="field"><label for="hTo">Until</label><input id="hTo" type="time" required></div>
+          </div>
+          <div class="field">
+            <label for="hMax">At most per day</label>
+            <select id="hMax">
+              <option value="45">45 min</option><option value="90">1 h 30</option><option value="135">2 h 15</option>
+              <option value="180">3 h</option><option value="225">3 h 45</option>
+            </select>
+          </div>
+          <p class="field-error" id="hoursError" role="alert" hidden>Leave at least 45 minutes between the two times.</p>
+          <p class="hint">W.E.E.K plans in 45 minute blocks with a 15 minute break. It reads your messages on this device and doesn’t send them anywhere.</p>
+        </form>
       </div>
     </section>
 
@@ -399,15 +450,20 @@
         </select>
       </div>
 
-      <div class="row2">
-        <div class="field">
-          <label for="fDate">Due date</label>
-          <input id="fDate" name="date" type="date">
+      <div class="field">
+        <label for="fDate">Due date</label>
+        <div class="quick-dates" id="quickDates" role="group" aria-label="Due date shortcuts">
+          <button type="button" data-days="0" aria-pressed="false">Today</button>
+          <button type="button" data-days="1" aria-pressed="false">Tomorrow</button>
+          <button type="button" data-days="7" aria-pressed="false">In a week</button>
+          <button type="button" data-days="" aria-pressed="false">No date</button>
         </div>
-        <div class="field">
-          <label for="fTime">Due time <span class="opt">(optional)</span></label>
-          <input id="fTime" name="time" type="time">
-        </div>
+        <input id="fDate" name="date" type="date">
+      </div>
+
+      <div class="field">
+        <label for="fTime">Due time <span class="opt">(optional)</span></label>
+        <input id="fTime" name="time" type="time">
       </div>
 
       <div class="field">
@@ -450,6 +506,8 @@
   <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 
   <!-- Raise ?v= when app.js, styles.css or config.js change, so browsers drop their old copy. -->
-  <script src="app.js?v=5" defer></script>
+  <script src="week-model.js?v=10" defer></script>
+  <script src="week.js?v=10" defer></script>
+  <script src="app.js?v=10" defer></script>
 </body>
 </html>

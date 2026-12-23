@@ -4,5 +4,7 @@
 // Never put the secret (service_role) key here.
 window.OQUSHY_CONFIG = {
   supabaseUrl: 'https://nvfwxkqgtfywzpvmtkva.supabase.co',
+  // Where the site is published. The Android app sends email links there.
+  siteUrl: 'https://kormaixh-ui.github.io/OqushyCompass/',
   supabaseAnonKey: 'sb_publishable_WcuXsiK_pPnDX-gVOYwznQ_eHkPKYYf'
 };

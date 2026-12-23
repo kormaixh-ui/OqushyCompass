@@ -8,7 +8,8 @@
   var MODE_NAMES = { focus: 'Focus block', short: 'Short break', long: 'Long break' };
   var START_LABEL = { focus: 'Start focus', short: 'Start break', long: 'Start break' };
   var DEFAULT_LENGTHS = { focus: 25, short: 5, long: 15 };
-  var ROUTES = ['tasks', 'week', 'focus', 'settings'];
+  var DEFAULT_PREFS = { from: '16:00', to: '20:00', perDay: 135 };
+  var ROUTES = ['tasks', 'week', 'focus', 'assist', 'settings'];
   var headNeedleDeg = 0;
   var justDone = null;
 
@@ -16,6 +17,7 @@
   var storageOk = true;
   var weekOffset = 0;
   var editingId = null;
+  var fromQuick = false;
   var lastDay = '';
   var $ = function (id) { return document.getElementById(id); };
 
@@ -46,6 +48,17 @@
   var fmtDow = new Intl.DateTimeFormat('en-GB', { weekday: 'short' });
   var fmtDowLong = new Intl.DateTimeFormat('en-GB', { weekday: 'long' });
   function dayLabel(date) { return fmtDay.format(parseLocal(date)); }
+  function plusDays(n) { var d = new Date(); d.setDate(d.getDate() + n); return dateStr(d); }
+  // "today at 18:00", "tomorrow", "on Sun 20 Dec at 15:30"
+  function duePhrase(t) {
+    var day = t.date === todayStr() ? 'today' : t.date === plusDays(1) ? 'tomorrow' :
+      t.date === plusDays(-1) ? 'yesterday' : 'on ' + dayLabel(t.date);
+    return day + (t.time ? ' at ' + t.time : '');
+  }
+  function daysFromToday(date) { return Math.round((parseLocal(date) - parseLocal(todayStr())) / 86400000); }
+
+  function parseQuick(text) { return WEEK.parseWhen(text, new Date()); }
+
   function mmss(ms) {
     var s = Math.max(0, Math.ceil(ms / 1000));
     return pad(Math.floor(s / 60)) + ':' + pad(s % 60);
@@ -59,7 +72,8 @@
   }
 
   function freshState() {
-    return { tasks: [], sessions: [], lengths: Object.assign({}, DEFAULT_LENGTHS), theme: null, timer: null, savedAt: 0 };
+    return { tasks: [], sessions: [], lengths: Object.assign({}, DEFAULT_LENGTHS),
+      plan: [], prefs: Object.assign({}, DEFAULT_PREFS), theme: null, timer: null, savedAt: 0 };
   }
 
   function applyData(data) {
@@ -72,6 +86,10 @@
           var v = Number(data.lengths[k]);
           if (v >= 1 && v <= 120) s.lengths[k] = Math.round(v);
         });
+      }
+      s.plan = Array.isArray(data.plan) ? data.plan.filter(validBlock) : [];
+      if (data.prefs && goodHours(data.prefs)) {
+        s.prefs = { from: data.prefs.from, to: data.prefs.to, perDay: Number(data.prefs.perDay) || DEFAULT_PREFS.perDay };
       }
       s.theme = data.theme === 'dark' || data.theme === 'light' ? data.theme : null;
       s.timer = data.timer && MODE_NAMES[data.timer.mode] ? data.timer : null;
@@ -106,10 +124,19 @@
 
   function validTask(t) { return t && typeof t.id === 'string' && typeof t.title === 'string' && t.title.trim() !== ''; }
 
+  function validBlock(b) {
+    return b && typeof b.taskId === 'string' && /^\d{4}-\d\d-\d\d$/.test(b.date) && /^\d\d:\d\d$/.test(b.start) &&
+      b.mins > 0 && daysFromToday(b.date) > -15;
+  }
+  function goodHours(p) {
+    var ok = /^\d\d:\d\d$/;
+    return ok.test(p.from) && ok.test(p.to) && WEEK.toMin(p.to) - WEEK.toMin(p.from) >= WEEK.BLOCK;
+  }
+
   function snapshot() {
     return {
       tasks: state.tasks, sessions: state.sessions, lengths: state.lengths,
-      theme: state.theme, timer: state.timer, savedAt: state.savedAt
+      plan: state.plan, prefs: state.prefs, theme: state.theme, timer: state.timer, savedAt: state.savedAt
     };
   }
 
@@ -166,7 +193,12 @@
 
   function taskHtml(t) {
     var due = '';
-    if (t.date) due = '<span>Due ' + esc(dayLabel(t.date)) + (t.time ? ' at ' + esc(t.time) : '') + '</span>';
+    if (t.date) {
+      var n = daysFromToday(t.date), left = '';
+      if (!t.done && n >= 2 && n <= 14) left = ', in ' + n + ' days';
+      else if (!t.done && n <= -2) left = ', ' + -n + ' days ago';
+      due = '<span>Due ' + esc(duePhrase(t).replace(/^on /, '')) + left + '</span>';
+    }
     var rem = '';
     if (t.remind !== '' && t.remind != null && !t.done && t.date) rem = '<span>Reminder</span>';
     return '<li class="task' + (t.done ? ' is-done' : '') + (t.id === justDone ? ' just-done' : '') + '" data-id="' + esc(t.id) + '">' +
@@ -269,9 +301,12 @@
       html += '<li class="day-row' + (ds === today ? ' is-today' : '') + '">' +
         '<div class="day-label"><span class="dow">' + esc(fmtDow.format(d)) + '</span><span class="dom">' + esc(fmtShort.format(d)) + '</span>' +
         (ds === today ? '<span class="today-flag">Today</span>' : '') + '</div><div class="day-body">';
-      if (items.length) {
-        html += '<ul class="day-list">' + items.map(function (t) {
-          return '<li><button type="button" class="day-item' + (t.done ? ' is-done' : '') + '" data-id="' + esc(t.id) + '">' +
+      var blocks = liveBlocks().filter(function (b) { return b.date === ds; });
+      if (items.length || blocks.length) {
+        html += '<ul class="day-list">' + blocks.map(blockHtml).join('') + items.map(function (t) {
+          return '<li><span class="tick-wrap"><input class="tick day-tick" type="checkbox" data-id="' + esc(t.id) + '"' +
+            (t.done ? ' checked' : '') + ' aria-label="Mark ' + esc(t.title) + ' as done"></span>' +
+            '<button type="button" class="day-item' + (t.done ? ' is-done' : '') + '" data-id="' + esc(t.id) + '">' +
             '<span class="t">' + esc(t.time || 'All day') + '</span>' +
             '<span class="n">' + esc(t.title) + '</span>' +
             '<span class="c">' + esc(CATS[t.cat] || 'Homework') + (t.done ? ', done' : '') + '</span></button></li>';
@@ -285,16 +320,37 @@
     $('weekGrid').innerHTML = html;
   }
 
+  // Study blocks whose task still exists; a finished task keeps only the blocks already behind you.
+  function liveBlocks() {
+    var today = todayStr();
+    return state.plan.filter(function (b) {
+      var t = taskById(b.taskId);
+      return t && !(t.done && b.date >= today);
+    }).sort(function (a, b) { return (a.date + a.start).localeCompare(b.date + b.start); });
+  }
+  function taskById(id) { return state.tasks.find(function (t) { return t.id === id; }); }
+  function blockHtml(b) {
+    var t = taskById(b.taskId), end = WEEK.toTime(WEEK.toMin(b.start) + b.mins);
+    return '<li class="is-block"><button type="button" class="day-item study" data-study="' + esc(b.taskId) + '">' +
+      '<span class="t">' + esc(b.start) + '</span><span class="n">' + esc(t.title) + '</span>' +
+      '<span class="c">Study until ' + end + '</span></button>' +
+      '<button type="button" class="drop-block" data-drop="' + esc(b.date + ' ' + b.start) + '" aria-label="Remove the ' + esc(b.start) + ' study block for ' + esc(t.title) + '">&times;</button></li>';
+  }
+
   function openDialog(task, prefill) {
     editingId = task ? task.id : null;
+    fromQuick = false;
     $('dlgTitle').textContent = task ? 'Edit task' : 'Add task';
     $('saveBtn').textContent = task ? 'Save changes' : 'Add task';
     $('deleteBtn').hidden = !task;
-    var t = task || { title: '', cat: 'homework', date: '', time: '', remind: '', notes: '' };
-    if (prefill && prefill.date) t = Object.assign({}, t, { date: prefill.date });
+    // A new task takes the type the list is filtered by, so it doesn't vanish behind the filter.
+    var filtered = $('catFilter').value;
+    var t = task || { title: '', cat: CATS[filtered] ? filtered : 'homework', date: '', time: '', remind: '', notes: '' };
+    if (prefill) t = Object.assign({}, t, prefill);
     $('fTitle').value = t.title;
     $('fCat').value = CATS[t.cat] ? t.cat : 'homework';
     $('fDate').value = t.date || '';
+    syncQuickDates();
     $('fTime').value = t.time || '';
     $('fRemind').value = t.remind == null ? '' : String(t.remind);
     $('fNotes').value = t.notes || '';
@@ -304,6 +360,14 @@
     setInvalid($('fRemind'), false);
     $('taskDialog').showModal();
     $('fTitle').focus();
+  }
+
+  function syncQuickDates() {
+    var v = $('fDate').value;
+    document.querySelectorAll('#quickDates button').forEach(function (b) {
+      var match = b.dataset.days === '' ? v === '' : v === plusDays(Number(b.dataset.days));
+      b.setAttribute('aria-pressed', String(match));
+    });
   }
 
   function setInvalid(el, invalid, errId) {
@@ -347,6 +411,7 @@
     } else {
       state.tasks.push(Object.assign({ id: uid(), done: false, doneAt: null, notified: false, created: Date.now() }, fields));
       toast('Added "' + title + '".');
+      if (fromQuick) { $('qaInput').value = ''; quickHint(); }
     }
     save();
     $('taskDialog').close();
@@ -366,7 +431,7 @@
     });
   }
 
-  function toggleDone(id, done) {
+  function toggleDone(id, done, fromWeek) {
     var t = state.tasks.find(function (x) { return x.id === id; });
     if (!t) return;
     t.done = done;
@@ -375,6 +440,43 @@
     save();
     renderAll();
     justDone = null;
+    // The row was redrawn; keep keyboard focus on it, or on "Done" when it moved into the closed group.
+    var cb = fromWeek ? document.querySelector('.day-tick[data-id="' + CSS.escape(id) + '"]')
+      : document.querySelector('.task[data-id="' + CSS.escape(id) + '"] .tick');
+    if (cb && !cb.closest('details:not([open])')) cb.focus();
+    else { var sum = document.querySelector('.done-group summary'); if (sum) sum.focus(); }
+    if (done) {
+      toast('Done: "' + t.title + '".', { action: { label: 'Undo', run: function () { toggleDone(id, false, fromWeek); } } });
+    }
+  }
+
+  function quickHint() {
+    var v = $('qaInput').value.trim(), hint = $('qaHint');
+    hint.classList.remove('field-error');
+    if (!v) { hint.textContent = 'Write “tomorrow”, “fri”, “20.12” or “18:00” in the line to set the due date. Russian works too.'; return; }
+    var q = parseQuick(v);
+    hint.textContent = q.date ? 'Due ' + duePhrase(q) + '. Press Enter to add.' : 'No due date. Press Enter to add.';
+  }
+
+  function quickAdd(e) {
+    e.preventDefault();
+    var q = parseQuick($('qaInput').value);
+    if (!q.title) {
+      $('qaHint').textContent = 'Write what needs doing first.';
+      $('qaHint').classList.add('field-error');
+      $('qaInput').focus();
+      return;
+    }
+    var filtered = $('catFilter').value;
+    state.tasks.push({
+      id: uid(), done: false, doneAt: null, notified: false, created: Date.now(),
+      title: q.title, cat: CATS[filtered] ? filtered : 'homework', date: q.date, time: q.time, remind: '', notes: ''
+    });
+    save();
+    $('qaInput').value = '';
+    quickHint();
+    renderAll();
+    toast('Added "' + q.title + '"' + (q.date ? ', due ' + duePhrase(q) : '') + '.');
   }
 
   function notifySupported() { return 'Notification' in window; }
@@ -382,7 +484,7 @@
   function renderNotifState() {
     var btn = $('notifBtn'), msg = $('notifState');
     if (!notifySupported()) {
-      msg.textContent = 'Not supported in this browser.';
+      msg.textContent = inApp ? 'Not in the Android app yet. Reminders show up here while the app is open.' : 'Not supported in this browser.';
       btn.hidden = true; return;
     }
     var p = Notification.permission;
@@ -404,8 +506,7 @@
       var r = remindAt(t);
       if (!r || r.getTime() > now) return;
       t.notified = true; changed = true;
-      var when = t.time ? 'at ' + t.time : 'on ' + dayLabel(t.date);
-      var msg = 'Reminder: "' + t.title + '" is due ' + when + '.';
+      var msg = 'Reminder: "' + t.title + '" is due ' + duePhrase(t) + '.';
       toast(msg, { sticky: true, reminder: true });
       systemNotify('Oqushy Compass', msg);
     });
@@ -413,7 +514,7 @@
   }
 
   var tickHandle = null;
-  var CIRC = 2 * Math.PI * 88;
+  var CIRC = 2 * Math.PI * 92;
 
   function lengthMs(mode) { return state.lengths[mode] * 60000; }
 
@@ -434,7 +535,9 @@
     $('modeLabel').textContent = MODE_NAMES[tm.mode];
     $('dialArc').setAttribute('stroke-dasharray', CIRC.toFixed(2));
     $('dialArc').setAttribute('stroke-dashoffset', (CIRC * (1 - p)).toFixed(2));
-    $('needle').setAttribute('transform', 'rotate(' + (p * 360).toFixed(1) + ' 100 100)');
+    // The round line end would leave a dot on the ring before the timer starts.
+    $('dialArc').style.visibility = p > 0 ? 'visible' : 'hidden';
+    $('needle').style.transform = 'rotate(' + (p * 360).toFixed(1) + 'deg)';
     $('startBtn').textContent = tm.running ? 'Pause' : (tm.remainingMs < total ? 'Resume' : START_LABEL[tm.mode]);
     document.querySelectorAll('.modes button').forEach(function (b) {
       b.setAttribute('aria-pressed', String(b.dataset.mode === tm.mode));
@@ -558,15 +661,16 @@
     var name = (location.hash.replace(/^#\/?/, '') || 'tasks');
     if (ROUTES.indexOf(name) < 0) name = 'tasks';
     ROUTES.forEach(function (r) { $('view-' + r).hidden = r !== name; });
-    document.querySelectorAll('.nav a').forEach(function (a) {
+    document.querySelectorAll('[data-route]').forEach(function (a) {
       if (a.dataset.route === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     // Tabs sit on the compass points (N, E, S, W); turn the short way round.
-    var target = ROUTES.indexOf(name) * 90;
-    var delta = ((target - headNeedleDeg) % 360 + 540) % 360 - 180;
-    headNeedleDeg += delta;
+    // Settings has no point of its own, so the needle stays where it was.
+    var target = name === 'settings' ? headNeedleDeg : ROUTES.indexOf(name) * 90;
+    headNeedleDeg += ((target - headNeedleDeg) % 360 + 540) % 360 - 180;
     $('headNeedle').style.transform = 'rotate(' + headNeedleDeg + 'deg)';
     if (name === 'focus') renderTimer();
+    if (name === 'assist') openChat();
     if (name === 'week' && weekOffset === 0 && window.matchMedia('(max-width: 719px)').matches) {
       var row = document.querySelector('.day-row.is-today');
       if (row) row.scrollIntoView({ block: 'center' });
@@ -578,7 +682,351 @@
     $('todayLine').textContent = fmtDay.format(now);
     $('pageDow').textContent = now.toLocaleDateString('en-GB', { weekday: 'short' });
     $('pageNum').textContent = now.getDate();
-    renderTasks(); renderWeek(); renderFocusTasks(); renderFocusSide();
+    renderTasks(); renderWeek(); renderFocusTasks(); renderFocusSide(); renderTrail(); fillHours();
+  }
+
+  var chat = [], draft = null, waiting = null, chipRuns = [];
+  var RU_ON = ['в воскресенье', 'в понедельник', 'во вторник', 'в среду', 'в четверг', 'в пятницу', 'в субботу'];
+  var FMT = {
+    en: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' }),
+    ru: new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' })
+  };
+
+  function onDay(date, lang) {
+    var n = daysFromToday(date), d = parseLocal(date), ru = lang === 'ru';
+    if (n === 0) return ru ? 'сегодня' : 'today';
+    if (n === 1) return ru ? 'завтра' : 'tomorrow';
+    if (n === -1) return ru ? 'вчера' : 'yesterday';
+    if (n > 1 && n < 7) return ru ? RU_ON[d.getDay()] : 'on ' + fmtDowLong.format(d);
+    return (ru ? '' : 'on ') + FMT[lang].format(d);
+  }
+  // The same day as a heading: "Суббота", not "в субботу"
+  function dayHead(date, lang) {
+    var n = daysFromToday(date);
+    return lang === 'ru' && n > 1 && n < 7 ? parseLocal(date).toLocaleDateString('ru-RU', { weekday: 'long' }) : onDay(date, lang).replace(/^on /, '');
+  }
+  function hours(mins, lang) {
+    var h = Math.floor(mins / 60), m = mins % 60, u = lang === 'ru' ? [' ч', ' мин'] : [' h', ' min'];
+    return [h ? h + u[0] : '', m ? m + u[1] : ''].filter(Boolean).join(' ') || '0' + u[1];
+  }
+  // Minutes of study and clubs, and deadlines, for each of the next 7 days
+  function nextDays(blocks) {
+    return [0, 1, 2, 3, 4, 5, 6].map(function (i) {
+      var ds = plusDays(i), open = state.tasks.filter(function (t) { return !t.done && t.date === ds; });
+      return {
+        date: ds,
+        mins: blocks.filter(function (b) { return b.date === ds; }).reduce(function (a, b) { return a + b.mins; }, 0) +
+          open.filter(function (t) { return t.cat === 'activity'; }).length * WEEK.CLUB,
+        due: open.filter(function (t) { return t.cat !== 'activity'; }).length
+      };
+    });
+  }
+  function hillPath(days, top) {
+    var most = Math.max.apply(null, days.map(function (d) { return d.mins; }).concat(180));
+    var pts = days.map(function (d, i) { return [50 + i * 100, 92 - d.mins / most * top]; });
+    pts = [[0, pts[0][1]]].concat(pts, [[700, pts[6][1]]]);
+    var p = 'M0 ' + pts[0][1].toFixed(1);
+    for (var i = 1; i < pts.length; i++) {
+      var mid = (pts[i - 1][0] + pts[i][0]) / 2;
+      p += ' C' + mid + ' ' + pts[i - 1][1].toFixed(1) + ' ' + mid + ' ' + pts[i][1].toFixed(1) + ' ' + pts[i][0] + ' ' + pts[i][1].toFixed(1);
+    }
+    return { line: p, y: pts.slice(1, 8).map(function (q) { return q[1]; }) };
+  }
+
+  function renderTrail() {
+    var showing = draft && draft.kind === 'plan', days = nextDays(showing ? draft.blocks : liveBlocks());
+    var hill = hillPath(days, 74), saved = nextDays(liveBlocks());
+    $('trail').innerHTML = '<div class="trail-map" aria-hidden="true"><svg class="' + (showing ? 'is-draft' : '') + '" viewBox="0 0 700 100" preserveAspectRatio="none" focusable="false">' +
+      '<path class="hill" d="' + hill.line + ' V100 H0 Z"></path><path class="path" d="' + hill.line + '"></path></svg>' +
+      days.map(function (d, i) {
+        return d.due ? '<span class="flag" style="left:' + ((i + .5) / 7 * 100).toFixed(2) + '%;top:' + hill.y[i].toFixed(1) + '%"></span>' : '';
+      }).join('') + '</div><ol class="trail-days">' + days.map(function (d, i) {
+        return '<li><b>' + (i ? esc(fmtDow.format(parseLocal(d.date))) : 'Today') + '</b><span>' + (d.mins ? hours(d.mins, 'en').replace(/( h \d+) min$/, '$1') : 'free') + '</span>' +
+          (d.due ? '<span class="sr-only">' + plural(d.due, 'deadline', 'deadlines') + '</span>' : '') + '</li>';
+      }).join('') + '</ol>';
+    var any = saved.some(function (d) { return d.mins; });
+    $('headHills').innerHTML = any ? '<path d="' + hillPath(saved, 80).line + ' V100 H0 Z"></path>' : '';
+    var up = liveBlocks().filter(function (b) { return b.date >= todayStr(); });
+    $('assistSub').textContent = showing ? 'This is a draft. Nothing is saved until you use it.' : up.length
+      ? plural(up.length, 'study block', 'study blocks') + ' planned, ' + hours(up.reduce(function (a, b) { return a + b.mins; }, 0), 'en') + ' in total.'
+      : 'No study time planned yet.';
+  }
+
+  function resetChat() { chat = []; draft = null; waiting = null; }
+  function say(text, opts) { chat.push(Object.assign({ who: 'week', text: text }, opts || {})); if (chat.length > 60) chat.shift(); }
+
+  function starters(lang) {
+    return lang === 'ru' ? [{ label: 'Распредели мои задачи' }, { label: 'Что мне сдавать?' }, { label: 'С чего начать?' }]
+      : [{ label: 'Plan my week' }, { label: 'What is due?' }, { label: 'What should I start with?' }];
+  }
+  function openChat() {
+    if (!chat.length) {
+      var c = counts(), open = state.tasks.filter(function (t) { return !t.done; }).length, name = account ? ', ' + account.name : '';
+      if (!open) say('Hi' + name + '. I’m W.E.E.K. I plan study time around your deadlines, but your list is empty. Tell me what you have, for example “history essay on Friday”.');
+      else say('Hi' + name + '. I’m W.E.E.K. You have ' + plural(open, 'open task', 'open tasks') + (c.overdue ? ', ' + c.overdue + ' overdue' : '') + '. Want me to spread the work over the week?', { chips: starters('en') });
+    }
+    renderChat();
+  }
+
+  function renderChat() {
+    chipRuns = [];
+    var last = chat.length - 1;
+    $('chatLog').innerHTML = chat.map(function (m, i) {
+      var html = '<div class="msg from-' + m.who + '">' + (m.who === 'week' ? '<span class="sr-only">W.E.E.K: </span>' : '<span class="sr-only">You: </span>') +
+        m.text.split('\n').map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('');
+      if (m.rows) html += '<ul class="msg-rows">' + m.rows.map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul>';
+      if (m.draft && m.draft === draft) html += draftHtml(m.lang);
+      if (i === last && m.chips) {
+        html += '<div class="chips">' + m.chips.map(function (c) {
+          return '<button type="button" data-chip="' + (chipRuns.push(c) - 1) + '">' + esc(c.label) + '</button>';
+        }).join('') + '</div>';
+      }
+      return html + '</div>';
+    }).join('');
+  }
+
+  function draftHtml(lang) {
+    var ru = lang === 'ru', day = '', items = draft.kind === 'plan' ? draft.blocks : draft.steps;
+    var html = '<div class="draft"><ol>' + items.map(function (b, i) {
+      var name = draft.kind === 'plan' ? taskById(b.taskId).title : b.title, head = '';
+      if (b.date !== day) { day = b.date; head = '<b class="draft-day">' + esc(dayHead(b.date, lang)) + '</b>'; }
+      return '<li>' + head + '<span class="draft-row">' + (b.start ? '<span class="t">' + esc(b.start) + '</span>' : '') + '<span class="n">' + esc(name) + '</span>' +
+        '<button type="button" class="drop-block" data-undraft="' + i + '" aria-label="' + (ru ? 'Убрать: ' : 'Remove ') + esc(name) + '">&times;</button></span></li>';
+    }).join('') + '</ol><div class="draft-actions"><button type="button" class="btn primary" data-draft="use">' +
+      (draft.kind === 'plan' ? (ru ? 'Сохранить план' : 'Use this plan') : (ru ? 'Добавить шаги' : 'Add these steps')) +
+      '</button><button type="button" class="btn" data-draft="drop">' + (ru ? 'Не надо' : 'Discard') + '</button></div></div>';
+    return html;
+  }
+
+  function useDraft() {
+    var ru = draft.lang === 'ru', before = { plan: state.plan, tasks: state.tasks.map(function (t) { return Object.assign({}, t); }) }, used = draft;
+    if (used.kind === 'plan') {
+      state.plan = state.plan.filter(function (b) { return b.date < todayStr(); }).concat(used.blocks);
+      say(ru ? 'Готово. План лежит в Calendar: нажми на блок, и откроется таймер с этой задачей.' : 'Saved. The plan is in Calendar: tap a block to open the timer with that task.',
+        { chips: [{ label: ru ? 'Открыть Calendar' : 'Open Calendar', run: function () { location.hash = '#/week'; } }] });
+    } else {
+      var parent = taskById(used.taskId);
+      if (parent) parent.split = true;
+      used.steps.forEach(function (s) {
+        state.tasks.push({ id: uid(), title: s.title.slice(0, 120), cat: s.cat, date: s.date, time: '', remind: '', notes: '', done: false, doneAt: null, notified: false, created: Date.now(), step: true });
+      });
+      say(ru ? 'Добавил шаги в Tasks. Распределить их по дням?' : 'The steps are in Tasks. Want them in your plan too?', { chips: [starters(draft.lang)[0]] });
+    }
+    draft = null;
+    save(); renderAll();
+    toast(used.kind === 'plan' ? 'Plan saved.' : 'Steps added.', { action: { label: 'Undo', run: function () {
+      state.plan = before.plan; state.tasks = before.tasks; save(); renderAll(); renderChat();
+    } } });
+  }
+
+  function dropBlock(key) {
+    var before = state.plan;
+    state.plan = state.plan.filter(function (b) { return b.date + ' ' + b.start !== key; });
+    save(); renderAll();
+    $('h-week').focus();
+    toast('Study block removed.', { action: { label: 'Undo', run: function () { state.plan = before; save(); renderAll(); } } });
+  }
+
+  // Returns the one task the request is about, or asks which one and returns null.
+  function whichTask(text, intent, lang, question, extra) {
+    var open = state.tasks.filter(function (t) { return !t.done; }).sort(byDue), hits = WEEK.findTasks(text, open);
+    if (hits.length === 1) return hits[0];
+    if (!open.length) { say(lang === 'ru' ? 'В списке пока нет открытых задач.' : 'There are no open tasks on your list yet.'); return null; }
+    waiting = { intent: intent, lang: lang, extra: extra };
+    say(question, { chips: (hits.length ? hits : open).slice(0, 5).map(function (t) {
+      return { label: t.title, run: function () { waiting = null; act(intent, extra || '', lang, t); } };
+    }) });
+    return null;
+  }
+
+  var ADD_WORDS = /^(?:(?:please|hey|can you|could you|w\.?e\.?e\.?k|пожалуйста|пж|можешь|слушай)[\s,]+)*(?:add(?: a)?(?: new)? task|new task|create(?: a)? task|remind me (?:about|to)|write down|note|put|add|(?:i|we)(?: have| need| got|['’]ve)(?: got)?(?: to do| to)?(?: an?)?|there is(?: an?)?|добавь(?: новую)?(?: задачу)?|новая задача|создай задачу|запиши|напомни(?: мне)?(?: про| о)?|внеси|(?:мне |нам )?задали|(?:мне |нам )?(?:надо|нужно)(?: сделать| сдать)?|(?:у меня|у нас)(?: будет)?)(?=[\s:]|$)[\s:]*/i;
+
+  function act(intent, text, lang, known) {
+    var ru = lang === 'ru', now = new Date(), clean = text.replace(/[,!?;]|\.(?=\s|$)/g, ' ');
+    var when = WEEK.parseWhen(clean, now), t;
+
+    if (intent === 'plan') {
+      var lim = WEEK.parseLimits(text);
+      var prefs = { from: lim.from || state.prefs.from, to: lim.to || state.prefs.to, perDay: lim.perDay || state.prefs.perDay, off: lim.off };
+      var res = WEEK.schedule(state.tasks, prefs, now), notes = [];
+      if (res.missed.length) notes.push((ru ? 'Не хватило места: ' : 'No room left for: ') + res.missed.map(function (m) { return m.task.title + ' (' + hours(m.blocks * WEEK.BLOCK, lang) + ')'; }).join(', ') +
+        (ru ? '. Помогут более длинные часы или другой срок.' : '. Longer study hours or a later deadline would help.'));
+      if (res.later.length) notes.push((ru ? 'Сдавать больше чем через две недели, пока не трогаю: ' : 'Due in more than two weeks, so I left it for later: ') + res.later.map(function (x) { return x.title; }).join(', ') + '.');
+      if (!res.blocks.length) {
+        draft = null;
+        say(notes.length ? notes.join('\n') : ru ? 'Планировать пока нечего. Напиши, что задали, например «реферат в пятницу».' : 'There is nothing to plan yet. Tell me what you have, for example “history essay on Friday”.');
+        return;
+      }
+      var load = {}; res.blocks.forEach(function (b) { load[b.date] = (load[b.date] || 0) + b.mins; });
+      var top = Object.keys(load).sort(function (a, b) { return load[b] - load[a] || a.localeCompare(b); })[0], total = res.blocks.length * WEEK.BLOCK;
+      draft = { kind: 'plan', blocks: res.blocks, lang: lang };
+      say((ru ? 'Вот черновик: ' + hours(total, lang) + ' учебы, дней: ' + Object.keys(load).length + '. Больше всего ' + onDay(top, lang) + ', ' + hours(load[top], lang) + '.'
+        : 'Here is a draft: ' + hours(total, lang) + ' of study over ' + plural(Object.keys(load).length, 'day', 'days') + '. The most is ' + onDay(top, lang) + ', ' + hours(load[top], lang) + '.') +
+        (notes.length ? '\n' + notes.join('\n') : ''), { draft: draft, lang: lang });
+
+    } else if (intent === 'agenda' || intent === 'free') {
+      var open = state.tasks.filter(function (x) { return !x.done; }).sort(byDue), blocks = liveBlocks(), hit = WEEK.findTasks(when.title, open);
+      if (intent === 'agenda' && !when.date && hit.length === 1) {
+        t = hit[0];
+        say(t.date ? t.title + ': ' + (ru ? 'срок ' : 'due ') + onDay(t.date, lang) + (t.time ? (ru ? ' в ' : ' at ') + t.time : '') + '.' : ru ? 'У задачи «' + t.title + '» нет срока.' : '“' + t.title + '” has no due date.');
+      } else if (when.date) {
+        var due = open.filter(function (x) { return x.date === when.date; }), mine = blocks.filter(function (b) { return b.date === when.date; });
+        var rows = due.map(function (x) { return (x.time ? x.time + ' ' : '') + x.title + (x.cat === 'activity' ? '' : ru ? ' (сдать)' : ' (due)'); })
+          .concat(mine.map(function (b) { return b.start + ' ' + taskById(b.taskId).title + (ru ? ' (занятие)' : ' (study block)'); }));
+        var name = onDay(when.date, lang); name = name.charAt(0).toUpperCase() + name.slice(1);
+        say(rows.length ? name + ':' : name + (ru ? ' ничего нет, день свободный.' : ': nothing on your list, so you’re free.'), { rows: rows });
+      } else if (intent === 'free') {
+        var days = nextDays(blocks), free = days.filter(function (d) { return !d.mins && !d.due; });
+        var busy = days.slice().sort(function (a, b) { return b.mins - a.mins || b.due - a.due; })[0];
+        say((free.length ? (ru ? 'Свободно: ' : 'Free: ') + free.map(function (d) { return onDay(d.date, lang).replace(/^on /, ''); }).join(', ') + '.' : ru ? 'Полностью свободных дней на неделе нет.' : 'No day this week is completely free.') +
+          (busy.mins || busy.due ? (ru ? ' Больше всего дел ' : ' The fullest is ') + onDay(busy.date, lang).replace(/^on /, '') + '.' : ''));
+      } else {
+        var end = plusDays(7), soon = open.filter(function (x) { return x.date && x.date <= end; }), more = open.length - soon.length;
+        say(soon.length ? (ru ? 'На ближайшие 7 дней:' : 'In the next 7 days:') : ru ? 'На ближайшие 7 дней сроков нет.' : 'Nothing is due in the next 7 days.', {
+          rows: soon.map(function (x) { return x.title + ', ' + onDay(x.date, lang) + (dueAt(x) < now ? (ru ? ' (просрочено)' : ' (overdue)') : ''); })
+            .concat(more ? [ru ? 'Позже или без срока: ' + more : plural(more, 'more task', 'more tasks') + ' later or without a date'] : []),
+          chips: soon.length ? [starters(lang)[0]] : null
+        });
+      }
+
+    } else if (intent === 'next') {
+      var todo = state.tasks.filter(function (x) { return !x.done && x.cat !== 'activity' && !x.split; }).sort(byDue);
+      if (!todo.length) { say(ru ? 'Сейчас делать нечего, список пуст.' : 'Nothing to do right now, your list is clear.'); return; }
+      t = todo[0];
+      var why = !t.date ? (ru ? 'Сроков ни у чего нет, так что начни с любой.' : 'Nothing has a deadline, so any task is a fine start.')
+        : dueAt(t) < now ? (ru ? 'Срок уже прошёл, ' : 'It’s already overdue, ') + (ru ? 'лучше закрыть её первой.' : 'so clear it first.')
+        : (ru ? 'У неё самый близкий срок: ' : 'It has the closest deadline: ') + onDay(t.date, lang) + '.';
+      say((ru ? 'Начни с «' + t.title + '». ' : 'Start with “' + t.title + '”. ') + why, { chips: [{ label: ru ? 'Включить таймер' : 'Start the timer', run: function () { act('focus', '', lang, t); } }] });
+
+    } else if (intent === 'add') {
+      var title = when.title.replace(ADD_WORDS, '').replace(/\s+(?:is due|due|on my list|to my list|в список)$/i, '').trim();
+      if (!title) { waiting = { intent: 'add', lang: lang }; say(ru ? 'Что добавить? Напиши задачу и день.' : 'What should I add? Write the task and the day.'); return; }
+      title = title.charAt(0).toUpperCase() + title.slice(1);
+      var cat = /project|poster|проект|плакат/i.test(title) ? 'project' : /research|реферат|исследован/i.test(title) ? 'research'
+        : /club|training|practice match|rehearsal|кружок|тренировк|секци|репетици/i.test(title) ? 'activity' : 'homework';
+      var added = { id: uid(), title: title.slice(0, 120), cat: cat, date: when.date, time: when.time, remind: '', notes: '', done: false, doneAt: null, notified: false, created: Date.now() };
+      state.tasks.push(added); save(); renderAll();
+      say((ru ? 'Добавил: ' : 'Added: ') + title + (when.date ? ', ' + onDay(when.date, lang) + (when.time ? (ru ? ' в ' : ' at ') + when.time : '') : ru ? ', без срока' : ', no due date') + '.', { chips: [
+        { label: ru ? 'Отменить' : 'Undo', run: function () { state.tasks = state.tasks.filter(function (x) { return x.id !== added.id; }); save(); renderAll(); say(ru ? 'Убрал.' : 'Removed.'); } }, starters(lang)[0]] });
+
+    } else if (intent === 'split') {
+      t = known || whichTask(text, 'split', lang, ru ? 'Какую задачу разбить?' : 'Which task should I split?');
+      if (!t) return;
+      if (t.split) { say(ru ? 'Эта задача уже разбита, шаги лежат в Tasks.' : 'That one is already split. Its steps are in Tasks.'); return; }
+      draft = { kind: 'steps', taskId: t.id, steps: WEEK.splitTask(t, /[а-яё]/i.test(t.title) ? 'ru' : 'en', now), lang: lang };
+      say(ru ? 'Можно так, сроки до сдачи:' : 'It could go like this, all before the deadline:', { draft: draft, lang: lang });
+
+    } else if (intent === 'move') {
+      t = known || whichTask(when.title, 'move', lang, ru ? 'Какую задачу перенести?' : 'Which task should I move?', text);
+      if (!t) return;
+      if (!when.date) { waiting = { intent: 'move', lang: lang, task: t.id }; say(ru ? 'На какой день перенести «' + t.title + '»?' : 'Which day should “' + t.title + '” move to?'); return; }
+      var old = { date: t.date, time: t.time, notified: t.notified };
+      t.date = when.date; if (when.time) t.time = when.time; t.notified = false;
+      save(); renderAll();
+      say((ru ? 'Перенёс «' + t.title + '»: ' : 'Moved “' + t.title + '”: ') + onDay(t.date, lang) + (t.time ? (ru ? ' в ' : ' at ') + t.time : '') + '.' +
+        (liveBlocks().some(function (b) { return b.taskId === t.id; }) ? (ru ? ' План под новый срок лучше пересобрать.' : ' Your plan was made for the old date, so redo it.') : ''), { chips: [
+        { label: ru ? 'Отменить' : 'Undo', run: function () { var x = taskById(t.id); if (x) { Object.assign(x, old); save(); renderAll(); } say(ru ? 'Вернул прежний срок.' : 'Put the old date back.'); } }, starters(lang)[0]] });
+
+    } else if (intent === 'done') {
+      t = known || whichTask(text, 'done', lang, ru ? 'Что именно готово?' : 'Which one is done?');
+      if (!t) return;
+      t.done = true; t.doneAt = Date.now(); save(); renderAll();
+      say(ru ? 'Отметил «' + t.title + '» как готовое.' : 'Ticked off “' + t.title + '”.', { chips: [
+        { label: ru ? 'Отменить' : 'Undo', run: function () { var x = taskById(t.id); if (x) { x.done = false; x.doneAt = null; save(); renderAll(); } say(ru ? 'Снова в списке.' : 'It’s back on the list.'); } }, starters(lang)[2]] });
+
+    } else if (intent === 'focus') {
+      t = known || WEEK.findTasks(text, state.tasks.filter(function (x) { return !x.done; }))[0];
+      if (state.timer.running) say(ru ? 'Таймер уже идёт.' : 'The timer is already running.');
+      else {
+        if (state.timer.mode !== 'focus') setMode('focus');
+        say((ru ? 'Запустил таймер, минут: ' : 'Timer started, minutes: ') + Math.ceil(state.timer.remainingMs / 60000) + (t ? ' (' + t.title + ')' : '') + '.');
+        toggleTimer();
+      }
+      if (t) $('focusTask').value = t.id;
+      location.hash = '#/focus';
+
+    } else if (intent === 'clear') {
+      var before = state.plan, rest = state.plan.filter(function (b) { return b.date < todayStr(); });
+      draft = null;
+      if (rest.length === before.length) { say(ru ? 'Плана пока нет, удалять нечего.' : 'There is no plan to clear.'); return; }
+      state.plan = rest; save(); renderAll();
+      say(ru ? 'План удалён. Задачи на месте.' : 'The plan is gone. Your tasks are still there.', { chips: [{ label: ru ? 'Вернуть план' : 'Bring it back', run: function () { state.plan = before; save(); renderAll(); say(ru ? 'Вернул.' : 'It’s back.'); } }] });
+
+    } else if (intent === 'hello') {
+      say(ru ? 'Привет! Чем займёмся?' : 'Hi! What are we planning?', { chips: starters(lang) });
+    } else if (intent === 'thanks') {
+      say(ru ? 'Пожалуйста. Я тут, если что-то поменяется.' : 'You’re welcome. Come back if something changes.');
+    } else if (intent === 'help') {
+      say(ru ? 'Я планирую учёбу. Напиши мне обычными словами, например:' : 'I plan your study time. Write to me in your own words, for example:', { rows: ru
+        ? ['распредели мои задачи, без воскресенья', 'добавь реферат на пятницу', 'разбей плакат на шаги', 'перенеси алгебру на субботу', 'когда я свободен?']
+        : ['plan my week, 2 hours a day, not on Sunday', 'add history essay friday', 'split the poster into steps', 'move algebra to saturday', 'when am I free?'], chips: starters(lang) });
+    } else {
+      say(ru ? 'Я умею только планировать: на вопросы по предметам не отвечаю и домашку за тебя не делаю. Зато найду для неё время.' : 'I only do planning. I can’t answer school questions or do the homework, but I can find time for it.', { chips: starters(lang) });
+    }
+  }
+
+  function hear(text) {
+    text = text.trim();
+    if (!text) return;
+    var lang = WEEK.langOf(text), guess = WEEK.classify(text), w = waiting;
+    chat.push({ who: 'you', text: text });
+    waiting = null;
+    var known = w && w.task && taskById(w.task);
+    if (draft && /^(yes|yep|yeah|ok|okay|sure|use it|save it|да|ага|ок|давай|сохрани|хорошо)[.! ]*$/i.test(text)) useDraft();
+    else if (w && w.intent === 'move' && known && parseQuick(text.replace(/[,!?.]$/, '')).date) act('move', text, lang, known);
+    else if (w && w.intent === 'add' && (guess.sure < .9 || guess.intent === 'add')) act('add', text, lang);
+    else if (w && !known && w.intent !== 'add' && WEEK.findTasks(text, state.tasks.filter(function (t) { return !t.done; })).length === 1) {
+      act(w.intent, w.extra || '', lang, WEEK.findTasks(text, state.tasks.filter(function (t) { return !t.done; }))[0]);
+    }
+    else if (/[әғқңөұүһі]/i.test(text) && guess.sure < .8) say('I only understand English and Russian for now. / Пока понимаю только английский и русский.', { chips: starters('ru') });
+    else if (guess.sure < .5) say(lang === 'ru' ? 'Не уверен, что понял. Что из этого?' : 'I’m not sure I got that. Is it one of these?', { chips: starters(lang).concat([{ label: lang === 'ru' ? 'Добавить как задачу' : 'Add it as a task', run: function () { act('add', text, lang); } }]) });
+    else act(guess.intent, text, lang);
+    refreshChat();
+  }
+  function refreshChat() {
+    renderTrail(); renderChat();
+    var last = $('chatLog').lastElementChild;
+    if (last && !$('view-assist').hidden) {
+      last = last.previousElementSibling && last.previousElementSibling.classList.contains('from-you') ? last.previousElementSibling : last;
+      last.scrollIntoView({ block: 'nearest' });
+      if (last.getBoundingClientRect().bottom + 200 > window.innerHeight) window.scrollBy(0, last.getBoundingClientRect().top - 90);
+    }
+  }
+
+  function fillHours() {
+    $('hFrom').value = state.prefs.from; $('hTo').value = state.prefs.to;
+    $('hMax').value = String(state.prefs.perDay);
+  }
+  function setupChat() {
+    WEEK.loadModel(window.WEEK_MODEL);
+    $('chatForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var v = $('chatInput').value;
+      $('chatInput').value = '';
+      hear(v);
+    });
+    $('chatLog').addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.chip) {
+        var c = chipRuns[Number(b.dataset.chip)];
+        if (!c.run) { hear(c.label); $('chatInput').focus({ preventScroll: true }); return; }
+        chat.push({ who: 'you', text: c.label });
+        c.run();
+      } else if (b.dataset.undraft) {
+        var list = draft.kind === 'plan' ? draft.blocks : draft.steps;
+        list.splice(Number(b.dataset.undraft), 1);
+        if (!list.length) draft = null;
+      } else if (b.dataset.draft === 'use') useDraft();
+      else if (b.dataset.draft === 'drop') { say(draft.lang === 'ru' ? 'Хорошо, ничего не менял.' : 'OK, nothing changed.'); draft = null; }
+      refreshChat();
+      if (location.hash === '#/assist') $('chatInput').focus({ preventScroll: true });
+    });
+    $('hoursForm').addEventListener('submit', function (e) { e.preventDefault(); });
+    $('hoursForm').addEventListener('change', function () {
+      var p = { from: $('hFrom').value, to: $('hTo').value, perDay: Number($('hMax').value) }, ok = goodHours(p);
+      $('hoursError').hidden = ok;
+      if (ok) { state.prefs = p; save(); }
+    });
   }
 
   var cfg = window.OQUSHY_CONFIG || {};
@@ -597,7 +1045,8 @@
   var syncState = 'idle';
   var lastSynced = 0;
   var fmtTime = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
-  var NEEDLE = { login: -40, signup: 40, forgot: 180, reset: 0 };
+  // Where the sign-in needle points for each form
+  var NEEDLE = { login: -35, signup: 35, forgot: 180, reset: 0 };
 
   function userFrom(u) {
     var meta = (u && u.user_metadata) || {};
@@ -605,7 +1054,9 @@
     return { id: u.id, email: email, name: String(meta.name || '').trim() || email.split('@')[0] };
   }
 
-  function appUrl() { return location.origin + location.pathname; }
+  // The Android app has no address of its own, so email links lead to the website.
+  var inApp = location.hostname === 'app.oqushy.local';
+  function appUrl() { return inApp && cfg.siteUrl ? cfg.siteUrl : location.origin + location.pathname; }
 
   function scheduleCloudSave() {
     if (!sb || !account) return;
@@ -820,6 +1271,7 @@
   async function enterAs(user) {
     stopTicker();
     account = user;
+    resetChat();
     storageKey = user ? GUEST_KEY + '.' + user.id : GUEST_KEY;
     storageOk = true;
     showNotice('');
@@ -845,6 +1297,7 @@
     stopTicker();
     clearTimeout(cloudTimer);
     account = null;
+    resetChat();
     storageKey = GUEST_KEY;
     applyData(null);
     try { localStorage.removeItem('oqushy.mode'); } catch (e) {}
@@ -887,6 +1340,8 @@
     $('tabLogin').addEventListener('click', function () { setAuthMode('login'); focusFirst('login'); });
     $('tabSignup').addEventListener('click', function () { setAuthMode('signup'); focusFirst('signup'); });
     $('forgotLink').addEventListener('click', function () {
+      // A reset link only works in the browser that asked for it, so the app hands this over to the website.
+      if (inApp && cfg.siteUrl) { location.href = cfg.siteUrl; return; }
       $('forgotEmail').value = $('loginEmail').value.trim();
       setAuthMode('forgot'); focusFirst('forgot');
     });
@@ -959,10 +1414,37 @@
     focusFirst('login');
   }
 
+  // Graduation marks of a compass dial: a long mark every 30 degrees, short ones between.
+  function drawGrads() {
+    document.querySelectorAll('.c-grads').forEach(function (g) {
+      var n = Number(g.dataset.ticks), step = 360 / n, every = Math.round(30 / step) || 1, html = '';
+      // data-no-north: the small compass has a red index mark there instead
+      var first = g.hasAttribute('data-no-north') ? 1 : 0;
+      for (var i = first; i < n; i++) {
+        var major = i % every === 0;
+        html += '<line class="' + (major ? 'major' : 'minor') + '" x1="100" y1="18" x2="100" y2="' + (major ? 30 : 24) +
+          '" transform="rotate(' + (i * step) + ' 100 100)"></line>';
+      }
+      g.innerHTML = html;
+    });
+  }
+
   function setupOnce() {
     applyTheme(readThemePref());
+    drawGrads();
 
-    $('addTask').addEventListener('click', function () { openDialog(null); });
+    // Whatever is already typed in quick add carries over into the full form.
+    $('addTask').addEventListener('click', function () {
+      var typed = $('qaInput').value.trim();
+      openDialog(null, typed ? parseQuick(typed) : null);
+      fromQuick = !!typed;
+    });
+    $('quickAdd').addEventListener('submit', quickAdd);
+    $('qaInput').addEventListener('input', quickHint);
+    $('qaInput').addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && $('qaInput').value) { e.preventDefault(); $('qaInput').value = ''; quickHint(); }
+    });
+    quickHint();
     $('cancelBtn').addEventListener('click', function () { $('taskDialog').close(); });
     $('deleteBtn').addEventListener('click', function () {
       var id = editingId;
@@ -972,6 +1454,14 @@
       if (heading) heading.focus();
     });
     $('taskForm').addEventListener('submit', submitTask);
+    $('quickDates').addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      $('fDate').value = b.dataset.days === '' ? '' : plusDays(Number(b.dataset.days));
+      if (b.dataset.days === '') $('fTime').value = '';
+      syncQuickDates();
+    });
+    $('fDate').addEventListener('input', syncQuickDates);
+    $('fDate').addEventListener('change', syncQuickDates);
     $('catFilter').addEventListener('change', renderTasks);
 
     $('taskList').addEventListener('click', function (e) {
@@ -986,11 +1476,19 @@
     });
 
     $('weekGrid').addEventListener('click', function (e) {
+      var drop = e.target.closest('[data-drop]');
+      if (drop) { dropBlock(drop.dataset.drop); return; }
+      var study = e.target.closest('[data-study]');
+      if (study) { $('focusTask').value = study.dataset.study; location.hash = '#/focus'; return; }
       var item = e.target.closest('.day-item');
       if (item) { openDialog(state.tasks.find(function (t) { return t.id === item.dataset.id; })); return; }
       var add = e.target.closest('[data-add-date]');
       if (add) openDialog(null, { date: add.dataset.addDate });
     });
+    $('weekGrid').addEventListener('change', function (e) {
+      if (e.target.classList.contains('day-tick')) toggleDone(e.target.dataset.id, e.target.checked, true);
+    });
+    setupChat();
     $('weekPrev').addEventListener('click', function () { weekOffset--; renderWeek(); });
     $('weekNext').addEventListener('click', function () { weekOffset++; renderWeek(); });
     $('weekNow').addEventListener('click', function () { weekOffset = 0; renderWeek(); });
@@ -1025,7 +1523,7 @@
       if (todayStr() !== lastDay) { lastDay = todayStr(); renderAll(); }
     }, 15000);
 
-    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    if (!inApp && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       navigator.serviceWorker.register('sw.js').catch(function () {});
     }
   }

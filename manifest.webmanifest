@@ -1,7 +1,7 @@
 {
   "name": "Oqushy Compass",
   "short_name": "Oqushy",
-  "description": "A school planner with deadlines, a week view, reminders and a focus timer.",
+  "description": "A school planner with deadlines, a calendar, a focus timer and an assistant that plans your study time.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -1,29 +1,39 @@
 <h1 align="center">Oqushy Compass</h1>
 
 <p align="center">
-  A school planner with accounts: your tasks, your week and a focus timer,<br>
-  on every device where you log in. It installs on a phone like an app.
+  A school planner with accounts, a calendar, a focus timer and W.E.E.K,<br>
+  an assistant that spreads your homework over the week. Website and Android app.
 </p>
 
 <p align="center">
-  <img src="screenshots/signin.png" width="800" alt="Sign-in screen: plum cover with the name and a compass on the left, Log in and Create account tabs on the right">
+  <img src="screenshots/signin.png" width="800" alt="Sign-in screen: pink cover with the name and a small compass, a Log in and Create account switch and the form under it">
 </p>
 
 <table align="center">
   <tr>
-    <td align="center"><img src="screenshots/tasks.png" width="380" alt="Tasks screen with overdue, coming up and no date groups"></td>
-    <td align="center"><img src="screenshots/week.png" width="380" alt="Week screen with one row per day"></td>
-    <td align="center"><img src="screenshots/focus.png" width="380" alt="Focus screen with the compass timer"></td>
+    <td align="center"><img src="screenshots/assistant.png" width="380" alt="W.E.E.K screen: a hill line of the next 7 days with flags on deadlines, a chat with a draft plan, and study hours on the right"></td>
+    <td align="center"><img src="screenshots/tasks.png" width="380" alt="Tasks screen with a quick add field on top, then overdue, today and coming up groups"></td>
   </tr>
   <tr>
+    <td align="center">W.E.E.K</td>
     <td align="center">Tasks</td>
-    <td align="center">Week</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="screenshots/calendar.png" width="380" alt="Calendar screen with one row per day, study blocks in dashed outlines and a tick box next to each task"></td>
+    <td align="center"><img src="screenshots/focus.png" width="380" alt="Focus screen: a compass timer whose blue rim fills as the block runs, ready to start at 25:00"></td>
+  </tr>
+  <tr>
+    <td align="center">Calendar</td>
     <td align="center">Focus</td>
   </tr>
 </table>
 
 ## What it does
 
+- **W.E.E.K, the assistant.** Write `plan my week, 2 hours a day, not on Sunday` and it
+  drafts 45 minute study blocks before each deadline, around your clubs. Nothing is saved
+  until you press "Use this plan", and you can undo it. It also adds, moves, ticks off and
+  splits tasks, and tells you what is due or which day is free. English and Russian.
 - **Accounts.** Create an account with your name, email and a password, log in, log out,
   reset a forgotten password by email, and delete the account. Sign-in is handled by
   [Supabase](https://supabase.com).
@@ -32,10 +42,29 @@
   the changes when you're back online.
 - **No account needed to try it.** "Use without an account" keeps tasks on that device
   only. If you create an account later, those tasks move into it.
-- **The planner:** tasks with a type, due date, reminder and notes; the week view; the
+- **The planner:** tasks with a type, due date, reminder and notes; the calendar; the
   Pomodoro focus timer; light and dark themes. Same as the website version.
-- **Install on a phone:** open the site, then "Add to Home screen" (Android Chrome) or
+- **Quick add.** Type a task in one line, like `Essay plan tomorrow 18:00` or
+  `Bio quiz fri`, and press Enter. The line under the field shows the due date it understood.
+  It knows today, tomorrow, weekdays, dates like 20.12 and times like 18:00 or 6pm.
+- **Android app:** `oqushy-compass.apk`, built from the `android` folder.
+- **Install on a phone without the APK:** open the site, then "Add to Home screen" (Android Chrome) or
   Share > "Add to Home Screen" (iPhone Safari).
+
+## How W.E.E.K works
+
+It is a small neural network, about 65 KB, that runs in the browser. No API key, no server,
+no cost, and your messages stay on the device. The network only decides what you are asking
+for. Reading dates and building the plan is ordinary code in `week.js`.
+
+It was trained on sentence patterns written for this app (`training/data.js`). On 57 new
+sentences that were not used for training or tuning, it understood 52. When it is unsure,
+it asks. It can't answer school questions or chat about other things.
+
+```
+node training/train.js   # train again and print the score
+node training/check.js   # check the planning rules on 3000 random task lists
+```
 
 ## Set up Supabase (about 10 minutes, free)
 
@@ -72,6 +101,13 @@ and go to `http://localhost:8000`.
 Push the folder to a GitHub repo and turn on **Settings > Pages** (deploy from the
 branch root). Then add the Pages address to the Supabase **Redirect URLs** (step 3).
 
+## Build the Android app
+
+The APK is a thin Java shell around the same files, so it opens without internet. You need
+JDK 17 and the Android SDK (platform 35, build-tools 35.0.0). The command is at the top of
+`android/build.sh`. Keep the signing key out of the repo: Android only installs an update
+over the old version if it is signed with the same key.
+
 ## Where the data goes
 
 - With an account: in your Supabase project, one row per person. Row Level Security
@@ -83,6 +119,11 @@ branch root). Then add the Pages address to the Supabase **Redirect URLs** (step
 
 ## Limits
 
+- The APK is signed and passes Android's signature check, but it has not been run on a phone yet.
+- W.E.E.K doesn't understand Kazakh yet, and it guesses how long work takes: one block for
+  homework, two for a test or an essay, three for a project.
+- The Android app has no system notifications. Reminders show inside it while it is open.
+- Password reset opens the website, because the link in the email leads there.
 - Reminders only fire while the app is open. A web app has no way to wake itself up.
 - If you edit on two devices at once, the last save wins. There is no merging.
 - Sign-up, log in, saving to the account, loading it on the next log in and deleting the
@@ -96,9 +137,12 @@ branch root). Then add the Pages address to the Supabase **Redirect URLs** (step
 
 | File | What's in it |
 | --- | --- |
-| `index.html` | The sign-in screen and the four app screens |
+| `index.html` | The sign-in screen and the app screens |
 | `styles.css` | Colours, layout, light and dark theme |
-| `app.js` | Accounts and syncing, tasks, reminders, week view, timer |
+| `app.js` | Accounts and syncing, tasks, reminders, calendar, timer, the W.E.E.K screen |
+| `week.js`, `week-model.js` | W.E.E.K: understanding a request, the planner, and the trained network |
+| `training/` | Sentences and scripts that train and check W.E.E.K |
+| `android/` | Source of the Android app |
 | `config.js` | Your Supabase project address and publishable key |
 | `supabase.sql` | Table, access rules and the delete-account function, run once in Supabase |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Installing on a phone and opening without internet |
